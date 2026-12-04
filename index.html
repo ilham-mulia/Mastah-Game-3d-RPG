@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mastah: Game RPG - Taklukkan Tantangan di dunia ini</title>
+    <!-- The loading screen is styled right here, so it shows at once, before anything else arrives.
+         Only transforms and opacity are animated: those keep moving while the game is being built. -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #14233a; }
+      #loading { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 26px; overflow: hidden;
+        color: #fff3d8; font: 700 17px/1.4 "Nunito", "Segoe UI", system-ui, sans-serif; text-align: center; transition: opacity 0.7s;
+        background: radial-gradient(ellipse 90% 70% at 50% 46%, #33598a, #1c3252 48%, #0f1b2d); }
+      #loading.done { opacity: 0; pointer-events: none; }
+      #loading svg { width: min(620px, 86vw); overflow: visible; }
+      #loading .charge { transform: scaleX(0.02); transform-origin: 152px 0; transition: transform 0.5s ease-out; }
+      #loading .spark { animation: spark 1.1s ease-in-out infinite; }
+      #loading .s2 { animation-delay: -0.55s; }
+      #loading strong { font: 400 clamp(54px, 11vw, 104px)/1 "Lilita One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif; color: #fff0c9; text-shadow: 0 5px 0 #14233a, 0 8px 18px #0008; }
+      #loading b { display: block; font: 400 30px/1.2 "Lilita One", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif; color: #f2bd42; }
+      #loading p { margin: 0; max-width: 34em; padding: 0 20px; min-height: 3em; }
+      @keyframes spark { 0%, 100% { opacity: 0.15; } 50% { opacity: 1; } }
+    </style>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" media="print" onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500..900&display=swap" />
+  </head>
+  <body data-mode="loading">
+    <div id="loading" role="status">
+      <strong>Mastah</strong>
+      <!-- The progress bar is a sword whose blade fills with lightning. -->
+      <svg viewBox="0 0 620 120" aria-hidden="true">
+        <defs>
+          <clipPath id="blade"><path d="M152 42H540L606 60 540 78H152z" /></clipPath>
+          <linearGradient id="bolt"><stop stop-color="#2d86e0" /><stop offset="0.8" stop-color="#7fdcff" /><stop offset="1" stop-color="#fff" /></linearGradient>
+        </defs>
+        <path d="M152 42H540L606 60 540 78H152z" fill="#0b1626" stroke="#a9c4e4" stroke-width="4" stroke-linejoin="round" />
+        <g clip-path="url(#blade)"><rect class="charge" x="152" y="40" width="456" height="40" fill="url(#bolt)" /></g>
+        <path d="M160 60H572" stroke="#14233a" stroke-opacity="0.45" stroke-width="3" />
+        <path d="M30 52h104v16H30z" fill="#7a4b28" /><path d="M48 52v16M66 52v16M84 52v16M102 52v16" stroke="#4a2c16" stroke-width="4" />
+        <circle cx="22" cy="60" r="15" fill="#f2bd42" stroke="#8a5a12" stroke-width="4" />
+        <path d="M132 18h20q8 42 0 84h-20q-8-42 0-84z" fill="#f2bd42" stroke="#8a5a12" stroke-width="4" stroke-linejoin="round" />
+        <path class="spark" d="M230 34l26-22-6 18 30-20" fill="none" stroke="#bfeeff" stroke-width="4" stroke-linejoin="round" />
+        <path class="spark s2" d="M400 88l22 20-2-17 34 22" fill="none" stroke="#bfeeff" stroke-width="4" stroke-linejoin="round" />
+      </svg>
+      <div><b>Memuat <span class="percent">0</span>%</b><span class="stage">Menyiapkan permainan</span></div>
+      <p class="tip"></p>
+    </div>
+
+    <div id="hud"></div>
+    <section id="dialog" aria-live="polite" hidden></section>
+    <section id="book" aria-label="Buku karakter" hidden></section>
+    <section id="scene-title" aria-live="polite" hidden><b></b><span></span></section>
+    <div class="skip"><kbd>Spasi</kbd> lewati</div>
+
+    <div id="menu" hidden>
+      <div class="signpost">
+        <!-- The name is cut in two by a bolt: same word twice, each half clipped along the crack. -->
+        <h1>
+          <svg class="logo" viewBox="0 0 660 190" role="img" aria-label="Mastah">
+            <clipPath id="upper"><path d="M-20-20H700V44L484 66l26 24-176 16 28 24-204 22L-20 178z" /></clipPath>
+            <clipPath id="lower"><path d="M700 220V44L484 66l26 24-176 16 28 24-204 22L-20 178V220z" /></clipPath>
+            <g class="half up" clip-path="url(#upper)"><text x="14" y="158">Mastah</text></g>
+            <g class="half down" clip-path="url(#lower)"><text x="14" y="158">Mastah</text></g>
+            <path class="crack" d="M682 46L484 66l26 24-176 16 28 24-204 22L4 174" />
+          </svg>
+          <span>Game RPG - Taklukkan Tantangan di dunia ini</span>
+        </h1>
+        <nav aria-label="Menu utama"></nav>
+      </div>
+      <section class="sheet" hidden>
+        <header>
+          <h2></h2>
+          <button data-do="close" aria-label="Tutup">×</button>
+        </header>
+        <div class="page"></div>
+      </section>
+    </div>
+    <script type="module">
+      // Let the loading screen show before the heavy work starts.
+      setTimeout(() => import('/src/main.js').catch(() => (document.querySelector('#loading .stage').textContent = 'Gagal memuat. Muat ulang halaman ini.')), 60);
+    </script>
+  </body>
+</html>
