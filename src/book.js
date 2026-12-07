@@ -5,6 +5,7 @@ import { STATS, MAX_LEVEL, FORGE_POWER, xpNeeded } from './hero.js';
 import { PLACES } from './map.js';
 import { PETS, MAX_PET, petPower, eggOf } from './pets/kinds.js';
 import { MAX_FORGE, LUCK_PER_FAIL, nextStep, canForge, forge } from './forge.js';
+import { MAX_WINGS, WING_LEVELS, WING_NOTES } from './vfx/wings.js';
 
 // The hero's book: bag, level and points, pets, looks, and the forge. The game stands still while it is
 // open and the hero turns to the player, so every change shows at once.
@@ -14,6 +15,7 @@ const TABS = {
   pet: { name: 'Pet', key: 'P', draw: 'drawPet' },
   look: { name: 'Penampilan', draw: 'drawLook' },
   forge: { name: 'Tempa', draw: 'drawForge' },
+  wings: { name: 'Sayap', draw: 'drawWings' },
 };
 const OPENS = { KeyI: 'bag', KeyC: 'hero', KeyP: 'pet' };
 const POCKETS = 15;
@@ -110,6 +112,7 @@ export class Book {
       this.game.pet.wear(this.game);
       player.refresh();
     } else if (action === 'forge') return this.forge();
+    else if (action === 'wings') return this.raiseWings();
     else if (changeLook(hero, button.dataset)) player.dress();
     this.draw();
   }
@@ -220,6 +223,57 @@ export class Book {
       <ul class="costs">${cost(hero.gold, step.gold, 'Gold', '<i class="coin"></i>')}${Object.entries(step.need).map(([id, count]) => cost(hero.has(id), count, ITEMS[id].name, `<img src="${icons[id]}" alt="">`)).join('')}</ul>
       <button class="strike" data-id="forge" data-do="forge" ${this.atForge && ready && !this.busy ? '' : 'disabled'}>${this.busy ? 'Menempa…' : `Tempa ke +${hero.forged + 1}`}</button>
       <p class="about">${this.message || (!this.atForge ? 'Datangi Pandai Besi di timur desa untuk menempa.' : ready ? 'Kalau gagal, bahan dan gold habis, tapi senjata tidak turun.' : 'Bahan atau gold belum cukup.')}</p>`;
+  }
+
+  // ---- wings ----------------------------------------------------------------------------
+
+  drawWings() {
+    const { player: { hero }, icons } = this.game, level = hero.wings;
+    if (!level) return `<h3 class="blade">Sayap Fajar</h3><p class="about">Kamu belum punya sayap. Konon Roh Garuda di Arunika Lama, di balik pintu bersegel istana, menyimpan Sayap Fajar untuk pahlawan yang membebaskan cahayanya.</p>`;
+    const now = WING_LEVELS[level], next = WING_LEVELS[level + 1], cost = now.cost;
+    const studs = Array.from({ length: MAX_WINGS }, (_, i) => `<i class="${i < level ? 'lit' : ''}">${i + 1}</i>`).join('');
+    const row = (have, need, text, icon) => `<li class="${have < need ? 'short' : ''}">${icon}<b>${have} / ${need}</b><small>${text}</small></li>`;
+    const head = `<h3 class="blade">Sayap Fajar <b>Lv ${level}</b></h3><div class="studs" style="--aura:${hero.kind.colors.main ? `#${hero.kind.colors.main.toString(16).padStart(6, '0')}` : '#ffd36b'}; grid-template-columns: repeat(${MAX_WINGS}, 1fr)" role="img" aria-label="Sayap level ${level} dari ${MAX_WINGS}">${studs}</div>
+      <p class="about"><b>${WING_NOTES[level]}.</b> Sihir wujud Garuda ${Math.round(now.power * 100)}%, terbang ${now.speed} m/detik.</p>`;
+    if (!next) return `${head}<p class="about">${this.message || 'Sayapmu sudah di level tertinggi: sayap api fajar.'}</p>`;
+    const ready = hero.gold >= cost.gold && Object.entries(cost).every(([id, n]) => id === 'gold' || hero.has(id) >= n);
+    return `${head}
+      <div class="chance"><b>Lv ${level + 1}</b><span>${WING_NOTES[level + 1]}<small>sihir ${Math.round(next.power * 100)}%, terbang ${next.speed} m/detik, selalu berhasil</small></span></div>
+      <ul class="costs">${row(hero.gold, cost.gold, 'Gold', '<i class="coin"></i>')}${Object.entries(cost).filter(([id]) => id !== 'gold').map(([id, n]) => row(hero.has(id), n, ITEMS[id].name, `<img src="${icons[id]}" alt="">`)).join('')}</ul>
+      <button class="strike" data-id="wings" data-do="wings" ${this.atForge && ready && !this.busy ? '' : 'disabled'}>${this.busy ? 'Menempa…' : `Tempa sayap ke Lv ${level + 1}`}</button>
+      <p class="about">${this.message || (!this.atForge ? 'Datangi Empu Baja di Arunika atau Roh Garuda di Arunika Lama untuk menempa sayap.' : ready ? 'Bulu fajar didapat dari peti di pulau melayang, barang yang meledak, dan para bayangan.' : 'Gold atau bulu fajar belum cukup.')}</p>`;
+  }
+
+  // The wings open around the hero, feathers fly, and they grow to the next level.
+  raiseWings() {
+    const { player, fx } = this.game, { hero } = player, cost = WING_LEVELS[hero.wings]?.cost;
+    if (!cost || hero.wings >= MAX_WINGS) return;
+    if (hero.gold < cost.gold || Object.entries(cost).some(([id, n]) => id !== 'gold' && hero.has(id) < n)) return;
+    this.busy = true;
+    this.message = '';
+    this.draw();
+    hero.gold -= cost.gold;
+    for (const [id, n] of Object.entries(cost)) if (id !== 'gold') hero.add(id, -n);
+    player.cheer('raise');
+    player.wings.open(true);
+    const color = hero.kind.colors.main;
+    for (const t of [0.4, 0.8, 1.2]) fx.after(t, () => fx.particles.emit('feather', { at: player.chest, radius: 1.4, speed: [1, 3], gravity: 1, life: [0.8, 1.4], size: [0.6, 0.4], color: [color, 0xffe58a, 0xffffff], additive: false, spin: [-3, 3], count: 10 }));
+    fx.after(1.5, () => {
+      hero.wings += 1;
+      player.fitWings();
+      player.wings.open(true);
+      fx.pillar(player.position, { radius: 1.6, height: 30, life: 1.4, color });
+      fx.flash(player.chest, color, 60, 3);
+      fx.levelUp(player.position);
+      this.message = `<b class="good">Berhasil!</b> Sayap Fajar sekarang level ${hero.wings}.`;
+      hero.save();
+      this.busy = false;
+      fx.after(2.5, () => !player.form && player.wings.open(false));
+      if (!this.isOpen) return this.game.hud.toast(`Sayap Fajar naik ke level ${hero.wings}`, 'gold');
+      if (this.page !== 'wings') return;
+      this.draw();
+      (this.leaf.querySelector('.strike:not(:disabled)') ?? this.el.querySelector('[aria-current="true"]')).focus({ preventScroll: true });
+    });
   }
 
   // The hero lifts the weapon, three hammer blows, and then it works or it doesn't.

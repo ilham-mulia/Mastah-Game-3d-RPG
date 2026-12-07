@@ -191,7 +191,7 @@ export const archer = {
     for (let i = -1; i <= 1; i++) shots.fire({ from: up, dir: tmp.set(Math.sin(player.facing) * 0.25 + i * 0.14, 1, Math.cos(player.facing) * 0.25), speed: 42, life: 0.4, ghost: true, mesh: arrow(game, { length: 5 }) });
     fx.flash(up, MINT, 20, 9);
 
-    const goal = player.target?.alive ? player.target.position : tmp.copy(player.position).addScaledVector(player.forward, RAIN.far);
+    const goal = player.spot(RAIN.far);
     const at = goal.clone().setY(0);
     fx.ground(runeCircle(), at, { size: [1, RAIN.radius * 2.1], life: RAIN.time + 0.9, spin: 0.8, grow: 'back', growTime: 0.4, hold: 0.8, color: 0x7dffc0, additive: false, opacity: 0.8 });
     fx.ground(sprite('light_02'), at, { size: [2, RAIN.radius * 2.2], life: RAIN.time + 0.8, hold: 0.7, color: 0x2fb87a, opacity: 0.55 });
@@ -245,7 +245,7 @@ export const archer = {
     const { fx, enemies, shots } = game;
     shots.fire({ from, dir: UP, speed: 46, life: 0.4, ghost: true, mesh: arrow(game, { length: 8, width: 0.7, color: 0xfff0b0 }) });
     fx.shake(0.3);
-    const at = (player.target?.alive ? player.target.position : tmp.copy(player.position).addScaledVector(player.forward, 5)).clone().setY(0);
+    const at = player.spot(5).setY(0);
     const start = player.facing + Math.PI, point = (a, r, y) => new THREE.Vector3(at.x + Math.sin(a) * r, y, at.z + Math.cos(a) * r);
     const path = [point(start - 0.5, 24, 17), point(start - 0.2, 13, 8)];
     for (let i = 0; i <= 11; i++) path.push(point(start + 0.5 + i * 0.95, FLIGHT.radius, FLIGHT.height + (i % 2) * 0.3));

@@ -205,6 +205,7 @@ export class Companion {
       }
       this.body.play('happy');
       player.refresh();
+      game.quests.hatched();
       done();
     });
   }

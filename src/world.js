@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { instance, loadGLTF, packMaterial } from './assets.js';
 import { building, TREES, BUSHES, ROCKS } from './assetList.js';
-import { HALF, PLACES, HOUSES, HILLS, DIGS, SIGNS, GATE_Z, BRIDGES, RIVER_HALF, riverX, riverHalf, seeded, nearestWay, keepInside } from './map.js';
+import { HALF, PLACES, HOUSES, HILLS, DIGS, SIGNS, GATE_Z, BRIDGES, RIVER_HALF, PORTALS, riverX, riverHalf, seeded, nearestWay, keepInside } from './map.js';
 import { Batch, placement } from './world/batch.js';
-import { paintValley, paintWilds, valleyMask, wildsMask, buildLands, buildRiver, buildLava, buildFloors, bridgeCovers, isOpenGround } from './world/ground.js';
+import { paintValley, paintWilds, paintTown, valleyMask, wildsMask, buildLands, buildRiver, buildLava, buildFloors, bridgeCovers, isOpenGround } from './world/ground.js';
 import { buildWilds } from './world/wilds.js';
+import { buildCity, carriage } from './world/city.js';
+import { buildRooms } from './world/rooms.js';
+import { buildDungeon } from './world/dungeon.js';
+import { Magic } from './world/magic.js';
+import { PEOPLE } from './data/people.js';
 import { SAKURA, AUTUMN } from './world/leaves.js';
 import { Grass } from './world/grass.js';
 import * as props from './world/props.js';
@@ -39,13 +44,14 @@ const POST = 0.8;     // distance between the posts of an outline
 const CELL = 8;       // colliders are looked up in squares of this size
 
 // The world is drawn in strips from north to south; those far from the hero are left out.
-const STRIPS = [-Infinity, -2, 62, 100, 215, 330, 445, Infinity];
+const STRIPS = [-Infinity, -2, 62, 100, 215, 330, 445, 590, 820, 1500, Infinity];
 const SEE = 125;
-const HIDDEN = [74, 50]; // from the south, walls and forest hide the first two earlier
+const HIDDEN = { 0: 74, 1: 50, 6: 40 }; // from the south, walls and forest hide these earlier
+const MEET = 78;         // villagers farther away than this aren't there
 const stripAt = (z) => STRIPS.findIndex((from, i) => z < STRIPS[i + 1]);
 
 // Nothing random grows on top of these.
-const RESERVED = [...Object.values(DIGS).flat().map(([x, z]) => [x, z, 3.2]), ...HILLS.map(([, x, z, size]) => [x, z, size * 1.15]), ...SIGNS.map(({ x, z }) => [x, z, 2])];
+const RESERVED = [...Object.values(DIGS).flat().map(([x, z]) => [x, z, 3.2]), ...HILLS.map(([, x, z, size]) => [x, z, size * 1.15]), ...SIGNS.map(({ x, z }) => [x, z, 2]), [8.5, 58, 4], [PORTALS.valley.x, PORTALS.valley.z, 5]];
 
 export class World {
   static async create(scene) {
@@ -81,7 +87,7 @@ export class World {
 
   async build() {
     const valley = paintValley();
-    this.paintings = [valley, paintWilds(valley)];
+    this.paintings = [valley, paintWilds(valley), paintTown()];
     this.grounds = buildLands(this.scene, this.paintings);
     buildRiver(this.scene, this.time);
     buildLava(this.scene, this.time);
@@ -89,8 +95,10 @@ export class World {
     this.grass = new Grass(this.scene, this.grounds, [valleyMask(), wildsMask()], this.time);
     await Promise.all([
       this.buildVillage(), this.buildPeople(), this.buildRiverside(), this.buildFarm(), this.buildCamp(),
-      this.buildRuins(), this.buildTomb(), this.buildMushrooms(), this.buildMine(), this.buildForest(), this.buildHorizon(), buildWilds(this),
+      this.buildRuins(), this.buildTomb(), this.buildMushrooms(), this.buildMine(), this.buildForest(), this.buildHorizon(), buildWilds(this), buildCity(this), buildDungeon(this),
     ]);
+    buildRooms(this);
+    this.magic = await Magic.create(this, this.scene);
     for (const [kind, { stone }] of Object.entries(KINDS)) {
       const geometry = stone?.();
       for (const [x, z] of geometry ? DIGS[kind] : []) this.craft(geometry, { x, z, rot: x, collide: 'round' });
@@ -256,6 +264,8 @@ export class World {
     for (const [x, z] of [[-6.5, 7], [7, -7], [-7.5, -6], [3.2, 18], [-3.2, 27], [16, -5.6], [-27, -10.6], [13.5, 15], [5, -20], [29, -8.2], [-3.4, 41]]) this.addLantern(x, z);
     for (const [x, z, kind] of [[-11, 8, 0], [10.5, 8.5, 3], [-29, 12, 4], [27, -2, 1], [-5, -17, 6]]) jobs.push(this.addTree(TREES[kind].path, { x, z, scale: 1, color: SAKURA[kind % 3] }));
     this.dressPlaza();
+    this.carriage = carriage();
+    this.craft(this.carriage.clone().rotateZ(0.42), { x: 8.5, z: 57, y: 0.1, rot: 0.9, collide: 1.7 }); // what is left of the attack
     await Promise.all(jobs);
   }
 
@@ -279,23 +289,13 @@ export class World {
     this.fires.push({ kind: 'lantern', at: props.LANTERN_GLASS.clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, rot).add(new THREE.Vector3(x, 0, z)) });
   }
 
-  // Placeholder cast for the PRD roles; the free pack has no villagers yet.
+  // Everyone who lives here, see data/people.js.
   async buildPeople() {
-    const people = [
-      { model: 'Mage', name: 'Kakek Tobi', role: 'tetua desa', idle: 'Idle_B', x: 4.5, z: 3.5, facing: 2.6 },
-      { model: 'Rogue', name: 'Komandan Kaila', role: 'penjaga gerbang', idle: 'Idle_A', x: 5.5, z: 29, facing: Math.PI,
-        hold: { right: 'weapons/sword_1handed.gltf', left: 'weapons/shield_square_color.gltf' } },
-      { model: 'Barbarian', name: 'Pandai Besi', role: 'senjata dan zirah', idle: 'Idle_B', x: 17.5, z: 6.5, facing: -1.6 },
-      { model: 'Ranger', name: 'Pedagang', role: 'toko barang', idle: 'Idle_A', x: 15.5, z: -9.5, facing: -2.3,
-        hold: { right: 'weapons/mug_full.gltf' } },
-      { model: 'Knight', name: 'Penjaga Arunika', role: 'penjaga gerbang kota', idle: 'Idle_A', x: 5.5, z: 590, facing: Math.PI },
-      { model: 'Rogue_Hooded', name: 'Pengembara', role: 'misterius', idle: 'Idle_B', x: -15.5, z: 1.5, facing: 1.3 },
-    ];
-    const npcs = await Promise.all(people.map((p) => NPC.create({ ...p, path: `characters/${p.model}.glb` })));
+    const npcs = await Promise.all(PEOPLE.map((p) => NPC.create({ ...p, path: `characters/${p.model}.glb` })));
     for (const npc of npcs) {
       this.scene.add(npc.root);
       this.npcs.push(npc);
-      this.colliders.push({ circle: true, x: npc.root.position.x, z: npc.root.position.z, r: 0.7, h: 0 });
+      if (!npc.route && npc.name !== 'Putri Kirana') this.colliders.push({ circle: true, x: npc.root.position.x, z: npc.root.position.z, r: 0.7, h: 0 });
     }
   }
 
@@ -374,6 +374,8 @@ export class World {
       this.craft(geo, { x: x + dx, z: z + dz, rot: dx, scale: 0.85, collide: 'box' });
     }
     for (const [dx, dz] of [[-4, -8.2], [-4.6, 7.6]]) this.addBrazier(x + dx, z + dz);
+    this.beacon = { kind: 'fire', at: new THREE.Vector3(x + 4.3, 9.9, z + 0.6), off: true }; // burns once the tower is won
+    this.fires.push(this.beacon);
     await Promise.all([
       ruin(building('tower_B', 'red'), 7, 2.5, -1.4, 5.5),
       ruin(medieval('buildings/neutral/building_destroyed'), 3, 9.5, 2.8, BUILDING_SCALE),
@@ -396,6 +398,7 @@ export class World {
     this.craft(props.altar(), { x, z: z - 7, scale: 0.8, collide: 2.6 });
     const heights = [5.2, 3, 5.2, 1.6, 4.4, 2.2, 5.2, 3.4, 1.4, 5.2, 2.6];
     heights.forEach((h, i) => {
+      if (i === 5) return; // the princess's cage stands here
       const a = ((i + 1) / (heights.length + 1)) * Math.PI * 2; // open toward the road in the south
       this.craft(props.pillar(h), { x: x + Math.sin(a) * r, z: z + Math.cos(a) * r, rot: a, collide: 'box' });
     });
@@ -534,10 +537,10 @@ export class World {
       if (Math.abs(x - riverX(z)) < 34) continue; // the river runs out between the mountains
       if (z < 60) jobs.push(far(`decoration/nature/${peaks[i % 6]}`, spot));
     }
-    // along both sides of the wilds, and behind the town
-    for (let i = 0; i < 34; i++) {
-      const side = i % 2 ? 1 : -1, z = 80 + i * 18, behind = Math.max(0, z - 600);
-      jobs.push(far(`decoration/nature/${peaks[(i * 5) % 6]}`, { x: side * (178 + this.rnd() * 30 - behind * 1.1), z: z + behind * 0.5, rot: this.rnd() * 6.28, scale: 24 + this.rnd() * 14 }));
+    // along both sides of the wilds
+    for (let i = 0; i < 28; i++) {
+      const side = i % 2 ? 1 : -1, z = 80 + i * 18;
+      jobs.push(far(`decoration/nature/${peaks[(i * 5) % 6]}`, { x: side * (178 + this.rnd() * 30), z, rot: this.rnd() * 6.28, scale: 24 + this.rnd() * 14 }));
     }
     // the capital on its hill, a landmark to the north-east
     jobs.push(far('decoration/nature/hill_single_A', { x: 58, z: -150, scale: 34 }), far('buildings/blue/building_castle_blue', { x: 58, z: -150, y: 6, rot: -0.35, scale: 13 }));
@@ -572,7 +575,8 @@ export class World {
   resolveCollision(pos, radius) {
     if (this.pushOut(pos, radius)) this.pushOut(pos, radius);
     const river = riverX(pos.z), off = pos.x - river, shore = riverHalf(pos.z) + radius;
-    if (Math.abs(off) < shore && !bridgeCovers(pos.x, pos.z)) pos.x = river + (off < 0 ? -shore : shore);
+    // the river only runs through the open world, not through the rooms and Arunika Lama beyond z 900
+    if (pos.z < 900 && Math.abs(off) < shore && !bridgeCovers(pos.x, pos.z)) pos.x = river + (off < 0 ? -shore : shore);
     keepInside(pos);
   }
 
@@ -597,6 +601,7 @@ export class World {
   pushOut(pos, radius) {
     const { x, z } = pos;
     for (const c of this.collidersAt(pos)) {
+      if (c.off || pos.y > c.h + 0.1) continue; // jumped or flew over it
       const dx = pos.x - c.x, dz = pos.z - c.z;
       if (c.circle) {
         const min = radius + c.r;
@@ -646,6 +651,7 @@ export class World {
 
   clearOf(colliders, from, dir, best) {
     for (const c of colliders) {
+      if (c.off) continue;
       const dx = from.x - c.x, dz = from.z - c.z;
       let near, exit;
       if (c.circle) {
@@ -673,18 +679,20 @@ export class World {
 
   // ---- per frame ------------------------------------------------------------------------
 
-  update(dt, focus, heroPos) {
+  update(dt, focus, hero, heroPos) {
     this.time.value += dt;
     this.hero.value.copy(focus);
     this.grass.update(focus);
+    this.magic.update(dt, { hero, focus });
     this.meshes.forEach((meshes, i) => {
-      const seen = focus.z > STRIPS[i] - SEE && focus.z < STRIPS[i + 1] + (HIDDEN[i] ?? SEE);
+      const seen = focus.z > STRIPS[i] - (STRIPS[i] > 800 ? 0 : SEE) && focus.z < STRIPS[i + 1] + (HIDDEN[i] ?? SEE);
       for (const mesh of meshes) mesh.visible = seen;
     });
     for (const npc of this.npcs) {
-      npc.root.visible = Math.abs(npc.root.position.z - focus.z) < SEE;
+      npc.root.visible = !npc.away && Math.hypot(npc.root.position.x - focus.x, npc.root.position.z - focus.z) < MEET;
       if (npc.root.visible) npc.update(dt, heroPos);
     }
+    for (const { x, z, mesh } of this.rooms) mesh.visible = Math.abs(x - focus.x) < 34 && Math.abs(z - focus.z) < 60;
     for (const { part, speed, axis } of this.spinners) part.rotation[axis] += dt * speed;
     for (const cloud of this.clouds) {
       cloud.position.x += dt * 1.2;

@@ -18,7 +18,17 @@ export const TYPES = {
     hold: { left: 'weapons/bow_withString.gltf' }, shoot: 'arrow', keep: [6, 15], wind: 'draw', loose: 'release', at: 0.06, pause: 1.3 },
   penyihir: { model: 'Skeleton_Mage', name: 'Penyihir Tengkorak', hp: 85, damage: [13, 17], speed: 2.8, gold: [18, 28], xp: 28, core: 0.25,
     shoot: 'orb', keep: [5.5, 13], wind: 'raise', loose: 'cast', at: 0.35, pause: 1.8 },
+  // shadows of the soldiers of Arunika Lama (shade: dark, with purple smoke); see story.js, chapter 3
+  bayang: { model: 'Skeleton_Minion', name: 'Bayang Kroco', hp: 160, damage: [12, 16], speed: 3.4, gold: [16, 26], xp: 34, shade: true },
+  bayang_prajurit: { model: 'Skeleton_Warrior', name: 'Prajurit Bayang', hp: 270, damage: [16, 21], speed: 3.5, gold: [24, 36], xp: 50, core: 0.3, shade: true },
+  bayang_pemanah: { model: 'Skeleton_Rogue', name: 'Pemanah Bayang', hp: 160, damage: [14, 18], speed: 3.3, gold: [22, 32], xp: 42, shade: true,
+    hold: { left: 'weapons/bow_withString.gltf' }, shoot: 'arrow', keep: [6, 16], wind: 'draw', loose: 'release', at: 0.06, pause: 1.2 },
+  bayang_penyihir: { model: 'Skeleton_Mage', name: 'Penyihir Bayang', hp: 180, damage: [17, 22], speed: 2.9, gold: [26, 38], xp: 48, core: 0.35, shade: true,
+    shoot: 'orb', keep: [5.5, 14], wind: 'raise', loose: 'cast', at: 0.35, pause: 1.6 },
+  ksatria: { model: 'Skeleton_Warrior', name: 'Ksatria Bayang', hp: 1400, damage: [22, 28], speed: 3.2, gold: [160, 220], xp: 280, core: 1, shade: true, size: 1.6,
+    hold: { right: 'weapons/axe_2handed.gltf' } },
 };
+export const SHADES = ['bayang', 'bayang_prajurit', 'bayang_pemanah', 'bayang_penyihir'];
 const RETURN_SPEED = 2.2 * METER;
 const WAKE_RANGE = 26;       // the skeleton first rises when the hero comes this close
 const AGGRO_RANGE = 12;
@@ -30,7 +40,7 @@ const HIT_ARC = 1.2;         // …and within ±70° of where the skeleton faces
 const HIT_AT = 0.56;         // progress of the chop when the blade lands (measured)
 const WARN_AT = 0.25;        // red glint ≈0.4 s before the blow, time to block or roll
 const ATTACK_COOLDOWN = 1.2;
-const RESPAWN_DELAY = 14;
+const RESPAWN_DELAY = 90;    // seconds until a beaten skeleton may come back
 const TURN_RATE = 8;
 
 const STATES = {
@@ -66,12 +76,14 @@ export class Enemy {
     return new Enemy(root, new Animator(root, clips, STATES), { id: type, ...TYPES[type] }, spot);
   }
 
-  constructor(root, anim, type, { x, z, facing = 0, summoned = false }) {
+  constructor(root, anim, type, { x, z, facing = 0, summoned = false, foe }) {
     ownMaterials(root); // so the hit flash only lights up this one
     this.root = root;
     this.type = type;
     this.name = type.name;
     this.summoned = summoned;    // called by the king: rises on command, leaves nothing behind
+    this.foe = foe;              // a gate guard it fights while the hero is away
+    this.spar = Math.random() * 2;
     this.onDeath = null;         // set by the game: drops loot and counts for quests
     this.home = new THREE.Vector3(x, 0, z);
     this.homeFacing = facing;
@@ -80,7 +92,7 @@ export class Enemy {
     root.visible = false;
     this.anim = anim;
     this.anim.play('idle', 0);
-    this.radius = 0.6;
+    this.radius ??= 0.6;
     this.hp = type.hp;
     this.state = 'dormant';
     this.timer = 0;
@@ -94,6 +106,17 @@ export class Enemy {
     root.traverse((o) => {
       if (o.isMesh) this.materials.push(...[o.material].flat().filter((m) => m.emissive));
     });
+    this.glow = [0, 0, 0];           // how it shines by itself
+    if (type.shade) {
+      // they keep their own colours, a little darker; the shadow shows in the smoke and a faint glow
+      for (const m of this.materials) m.color.multiplyScalar(0.78);
+      this.glow = [0.01, 0, 0.025];
+      this.smoke = 0;
+    }
+    if (type.size) {
+      root.scale.setScalar(type.size);
+      this.radius = 0.6 * type.size;
+    }
 
     const tag = document.createElement('div');
     tag.className = 'enemy-tag';
@@ -102,7 +125,7 @@ export class Enemy {
     this.hpFill = tag.querySelector('i');
     this.tag = tag;
     const label = (this.label = new CSS2DObject(tag));
-    label.position.set(0, 3.2, 0);
+    label.position.set(0, 3.2 / (type.size ?? 1) + (type.size ? 0.6 : 0), 0);
     root.add(label);
   }
 
@@ -168,8 +191,8 @@ export class Enemy {
     this.push.multiplyScalar(Math.exp(-dt * 6));
     if (this.root.visible && this.state !== 'dead') {
       // keep out of the hero's personal space
-      const minGap = this.radius + player.radius;
-      if (dist < minGap && dist > 1e-4 && player.alive) {
+      const minGap = this.radius + player.radius, near = player.alive && player.position.y - this.position.y < 2;
+      if (dist < minGap && dist > 1e-4 && near) {
         this.position.x -= (toHero.x / dist) * (minGap - dist);
         this.position.z -= (toHero.z / dist) * (minGap - dist);
       }
@@ -187,12 +210,18 @@ export class Enemy {
       // with his back to a wall he holds his ground, and the hero has to stop
       toHero.subVectors(player.position, this.position).setY(0);
       const gap = toHero.length(), inside = minGap - gap;
-      if (inside > 0.02 && gap > 1e-4 && player.alive) world.move(player.position, (toHero.x / gap) * inside, (toHero.z / gap) * inside, player.radius);
+      if (inside > 0.02 && gap > 1e-4 && near) world.move(player.position, (toHero.x / gap) * inside, (toHero.z / gap) * inside, player.radius);
     }
 
     this.flash = Math.max(0, this.flash - dt * 6);
-    const glow = this.flash * this.shine, blue = this.frozen ? 0.5 : 0;
-    for (const m of this.materials) m.emissive.setRGB(glow + blue * 0.1, glow + blue * 0.5, glow + blue);
+    const glow = this.flash * this.shine, blue = this.frozen ? 0.5 : 0, [r, g, b] = this.glow;
+    for (const m of this.materials) m.emissive.setRGB(glow + blue * 0.1 + r, glow + blue * 0.5 + g, glow + blue + b);
+    if (this.type.shade && this.root.visible && this.state !== 'dead' && dist < 40 && (this.smoke -= dt) < 0) {
+      this.smoke = 0.12;
+      game.fx.particles.emit('smoke_01', { at: this.chest, radius: this.radius * 0.8, up: [0.4, 1.2], life: [0.6, 1.1], size: [0.6 * (this.type.size ?? 1), 1.6 * (this.type.size ?? 1)], color: 0x2a1244, alpha: 0.45, additive: false, spin: [-1, 1] });
+      game.fx.particles.emit('star_04', { at: this.chest, radius: this.radius, up: [0.3, 1], life: [0.4, 0.8], size: [0.25, 0], color: 0xb36bff });
+    }
+    if (this.gate && !this.gate() && this.state !== 'dormant' && this.state !== 'dead') this.vanish();
     this.hpFill.style.width = `${(this.hp / this.type.hp) * 100}%`;
     this.tag.style.opacity = this.root.visible && this.state !== 'dead' && dist < 30 ? '1' : '0';
     if (this.root.visible) this.anim.update(own);
@@ -207,7 +236,7 @@ export class Enemy {
 
     switch (this.state) {
       case 'dormant':
-        if (this.summoned || !player.alive || dist > WAKE_RANGE) break;
+        if (this.summoned || !player.alive || dist > (this.wakeRange ?? WAKE_RANGE) || (this.gate && !this.gate())) break;
         this.rise(fx);
         if (!introduced.has(this.name)) hud.toast(`${this.name} bangkit!`, 'danger'); // only the first of each kind
         introduced.add(this.name);
@@ -217,6 +246,7 @@ export class Enemy {
         break;
       case 'idle':
         if (player.alive && dist < notice) this.setState('taunt');
+        else if (this.foe) this.besiege(dt, fx);
         else this.turnTo(this.homeFacing, dt);
         break;
       case 'taunt':
@@ -298,6 +328,24 @@ export class Enemy {
         if (this.timer > (this.summoned ? 4 : RESPAWN_DELAY)) this.vanish();
         break;
     }
+  }
+
+  // Swings at its gate guard now and then. Only for show: nobody gets hurt.
+  besiege(dt, fx) {
+    this.turnTo(this.homeFacing, dt);
+    if (this.anim.state === 'attack') {
+      if (!this.struck && this.anim.progress >= HIT_AT) {
+        this.struck = true;
+        const { x, z } = this.foe, gap = Math.hypot(x - this.position.x, z - this.position.z) || 1;
+        fx.impactSparks(tmp.set(x - ((x - this.position.x) / gap) * 0.7, 1.3, z - ((z - this.position.z) / gap) * 0.7), 0.5, 0xb36bff);
+      }
+      if (this.anim.done) this.anim.play('idle', 0.25);
+      return;
+    }
+    if ((this.spar -= dt) > 0) return;
+    this.spar = 1.8 + Math.random() * 2;
+    this.struck = false;
+    this.anim.play('attack', 0.15);
   }
 
   canSee(dist, { world }) {

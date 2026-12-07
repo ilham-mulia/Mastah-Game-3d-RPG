@@ -91,28 +91,9 @@ export class Wardrobe {
   // the materials that must vanish when the camera looks through the hero's eyes. `current` tells
   // whether this is still wanted once everything has arrived.
   async wear(look, { hold }, current) {
-    const names = [`${look.head}_Head`, ...['Body', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight'].map((part) => `${look.body}_${part}`)];
-    if (look.hat !== 'none') names.push(look.hat);
-    if (look.hat === 'Knight_Helmet') names.push('Knight_HelmetVisor');
-    if (look.cape !== 'none') names.push(look.cape);
     const [weapon, guard] = await Promise.all([look.sword, look.shield].map((item) => instance(`${item}.gltf`)));
     if (!current()) return {};
-
-    const old = [];
-    this.rig.traverse((o) => o.isSkinnedMesh && old.push(o));
-    for (const mesh of old) mesh.removeFromParent();
-    const hidden = [];
-    for (const name of names) {
-      const part = this.parts[name], { skeleton } = part;
-      const mesh = part.clone();
-      mesh.material = part.material.clone();
-      mesh.material.map = painted(owner(name), part.material.map, name.endsWith('Cape') ? {} : look);
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      this.rig.add(mesh);
-      mesh.bind(new THREE.Skeleton(skeleton.bones.map((bone) => this.root.getObjectByName(bone.name)), skeleton.boneInverses), part.bindMatrix);
-      if (/Head|Hat|Helmet|Mask|Cape/.test(name)) hidden.push(mesh.material);
-    }
+    const hidden = this.clothe(look);
     for (const item of this.held ?? []) item.removeFromParent();
     this.held = [weapon, guard];
     this.held.forEach((item, i) => {
@@ -128,5 +109,29 @@ export class Wardrobe {
       });
     });
     return { weapon, guard, hidden };
+  }
+
+  // Only the clothes. Returns the materials of everything on and around the head.
+  clothe(look) {
+    const names = [`${look.head}_Head`, ...['Body', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight'].map((part) => `${look.body}_${part}`)];
+    if (look.hat !== 'none') names.push(look.hat);
+    if (look.hat === 'Knight_Helmet') names.push('Knight_HelmetVisor');
+    if (look.cape !== 'none') names.push(look.cape);
+    const old = [];
+    this.rig.traverse((o) => o.isSkinnedMesh && old.push(o));
+    for (const mesh of old) mesh.removeFromParent();
+    const hidden = [];
+    for (const name of names) {
+      const part = this.parts[name], { skeleton } = part;
+      const mesh = part.clone();
+      mesh.material = part.material.clone();
+      mesh.material.map = painted(owner(name), part.material.map, name.endsWith('Cape') ? {} : look);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.rig.add(mesh);
+      mesh.bind(new THREE.Skeleton(skeleton.bones.map((bone) => this.root.getObjectByName(bone.name)), skeleton.boneInverses), part.bindMatrix);
+      if (/Head|Hat|Helmet|Mask|Cape/.test(name)) hidden.push(mesh.material);
+    }
+    return hidden;
   }
 }

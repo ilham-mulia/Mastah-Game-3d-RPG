@@ -2,7 +2,7 @@ import './game.css';
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Loading } from './loading.js';
-import { Input, KEYS } from './input.js';
+import { Input, KEYS, LEFT, RIGHT } from './input.js';
 import { Hero } from './hero.js';
 import { World } from './world.js';
 import { Player } from './player.js';
@@ -36,8 +36,14 @@ import { Stage } from './stage.js';
 import { Settings } from './settings.js';
 import { Smooth } from './smooth.js';
 import { VIEWS } from './views.js';
-import { PLACES } from './map.js';
+import { PLACES, PORTALS, LAMA_DOOR, LAMA_EXIT, regionOf, floorAt } from './map.js';
+import { Breakable } from './breakable.js';
+import { Dragon } from './dragon.js';
+import { loadDragonBody } from './dragonBody.js';
 import { SMALL_TALK } from './data/story.js';
+import { scenes } from './scenes.js';
+import { Princess } from './princess.js';
+import { Travel } from './travel.js';
 import { METER } from './units.js';
 
 const loading = new Loading();
@@ -95,6 +101,14 @@ const clamp = THREE.MathUtils.clamp;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const camDir = new THREE.Vector3();
+// Mouse aiming: a ray from the camera through the middle of the picture (or the free cursor).
+const ray = new THREE.Raycaster(), aimNdc = new THREE.Vector2(), aimBall = new THREE.Sphere(), aimHit = new THREE.Vector3();
+const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const AIM_REACH = 70;
+const reticle = Object.assign(document.createElement('div'), { id: 'reticle' });
+reticle.innerHTML = '<i></i>';
+document.body.append(reticle);
+let aimed = null; // the enemy under the mouse
 let camReach = cam.dist; // distance actually used after obstacles pull the camera in
 let heroAt = 0.5;        // where the hero stands across the screen, 0 (left) to 1 (right)
 let homing = 0;          // seconds left of swinging back behind the hero
@@ -108,12 +122,15 @@ const cutscene = new Cutscene(camera);
 const settings = new Settings();
 const hero = new Hero(); // who is played, with level, bag, weapon, looks and quests, kept between visits
 const SAVE_EVERY = 5;
-let world, player, hands, boss, quests, stage, game, minimap, ambience, journey;
+let dragon, lanterns = [];
+let guards = [], shades = []; // the gate guards and the shadows storming them
+let world, player, hands, boss, quests, stage, game, minimap, ambience, journey, princess, travel, tale;
 let view; // the entry of VIEWS in use
 let mode = 'loading';
 let cursorFree = false; // Tab shows the mouse cursor without pausing
 let started = false;
 let talkingTo = null;
+let due = null;          // a scene that starts in a moment: { id, wait }
 let unsaved = 0;        // seconds since the last save
 
 // Colours and skills on the screen belong to the character being played.
@@ -168,7 +185,7 @@ function readCameraInput(dt) {
   const speed = (MOUSE_SENSITIVITY * s.sensitivity) / 100;
 
   // turning with the keys picks up and slows down softly
-  const side = input.down('ArrowRight') - input.down('ArrowLeft');
+  const side = input.down(...RIGHT) - input.down(...LEFT);
   const wanted = game.controls.steer ? (side * KEY_TURN * s.turnSpeed) / 100 : 0;
   look.turn += (wanted - look.turn) * (1 - Math.exp(-dt * 9));
 
@@ -234,7 +251,7 @@ function placeCamera(dt) {
   camera.fov = rig.fov;
   camera.setViewOffset(innerWidth, innerHeight, (0.5 - heroAt) * innerWidth, 0, innerWidth, innerHeight);
   cutscene.update(dt);
-  placeSun(cutscene.active ? cutscene.look : p);
+  placeSun(cutscene.away ? cutscene.look : p);
 }
 
 // The shadow picture follows in whole pixels, so shadow edges don't shimmer.
@@ -255,7 +272,14 @@ function setMode(value) {
   input.justPressed.clear(); // the key that closed a menu or conversation shouldn't also act in the game
 }
 
+// Captures the mouse for aiming in the middle of the picture, or, when the player chose to play
+// with a free cursor, leaves the cursor visible.
 async function captureMouse() {
+  if (settings.values.cursorPlay) {
+    setCursor(true);
+    if (input.locked) document.exitPointerLock();
+    return;
+  }
   setCursor(false);
   try {
     await renderer.domElement.requestPointerLock();
@@ -266,8 +290,50 @@ async function captureMouse() {
 
 function setCursor(free) {
   cursorFree = free;
+  input.cursor = free;
+  document.body.classList.toggle('cursor-play', free);
   hud.hintEl.classList.toggle('on', free);
-  hud.hintEl.textContent = free ? 'kembali bermain' : 'kursor';
+  hud.hintEl.textContent = free ? 'bidik tengah layar' : 'main pakai kursor';
+}
+
+// What the mouse points at: the nearest enemy (or barrel) on the ray, else the ground (or, high in
+// the air, a point far ahead). Attacks and spells go there.
+function updateAim() {
+  const on = settings.values.mouseAim && player.alive && mode === 'play';
+  reticle.classList.toggle('on', on && !cursorFree && rig.dist > 0.2);
+  if (!on) {
+    player.aimAt = null;
+    return showAimed(null);
+  }
+  aimNdc.set(cursorFree ? input.pointer.x : 0, cursorFree ? input.pointer.y : 0);
+  ray.setFromCamera(aimNdc, camera);
+  let enemy = null, nearest = AIM_REACH;
+  for (const e of game.enemies) {
+    if (!e.alive || !e.root.visible || Math.abs(e.position.x - player.position.x) > AIM_REACH || Math.abs(e.position.z - player.position.z) > AIM_REACH) continue;
+    aimBall.set(e.chest, Math.max(0.9, e.radius * 1.3));
+    if (!ray.ray.intersectSphere(aimBall, aimHit)) continue;
+    const d = aimHit.distanceTo(ray.ray.origin);
+    if (d < nearest) [nearest, enemy] = [d, e];
+  }
+  const point = (player.aimAt ??= { point: new THREE.Vector3(), enemy: null }).point;
+  if (enemy) point.copy(enemy.chest);
+  else {
+    aimPlane.constant = -(player.flying ? floorAt(player.position) : player.position.y);
+    const ground = ray.ray.intersectPlane(aimPlane, aimHit);
+    if (ground && ground.distanceTo(ray.ray.origin) < AIM_REACH) point.copy(ground);
+    else ray.ray.at(40, point);
+  }
+  player.aimAt.enemy = enemy;
+  showAimed(enemy);
+}
+
+function showAimed(enemy) {
+  if (aimed === enemy) return;
+  aimed?.tag.classList.remove('aimed');
+  enemy?.tag.classList.add('aimed');
+  aimed = enemy;
+  reticle.classList.toggle('foe', !!enemy);
+  document.body.classList.toggle('aim-foe', !!enemy);
 }
 
 function resume() {
@@ -344,8 +410,7 @@ document.addEventListener('pointerlockchange', () => {
 // Clicking the world captures the mouse again if it got away. After Tab that click only goes
 // back to playing; it doesn't attack.
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (mode !== 'play' || input.locked || e.button !== 0) return;
-  if (cursorFree) e.stopImmediatePropagation();
+  if (mode !== 'play' || input.locked || cursorFree || e.button !== 0) return; // with a free cursor every click fights
   captureMouse();
 }, { capture: true });
 addEventListener('keydown', (e) => {
@@ -359,12 +424,13 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyI') openBook('bag');
   else if (e.code === 'KeyC') openBook('hero');
   else if (e.code === 'KeyP') openBook('pet');
-  else if (e.code === 'Digit1') player.consume('hp', game);
-  else if (e.code === 'Digit2') player.consume('mp', game);
-  else if (e.code === 'Tab') {
-    if (!input.locked) return captureMouse();
-    setCursor(true);
-    document.exitPointerLock();
+  else if (e.code === 'KeyZ') player.consume('hp', game);
+  else if (e.code === 'KeyX') player.consume('mp', game);
+  else if (e.code === 'KeyR') useWings();
+  else if (e.code === 'Tab') { // aiming in the middle of the picture ⇄ playing with a free cursor
+    settings.set({ cursorPlay: !cursorFree });
+    captureMouse();
+    hud.toast(cursorFree ? 'Main pakai kursor: serangan menuju kursor, tahan klik tengah untuk memutar kamera' : 'Bidik tengah layar: serangan menuju titik bidik');
   }
 });
 hud.onDrink = (item) => mode === 'play' && player.consume(item, game);
@@ -374,14 +440,41 @@ addEventListener('pagehide', () => started && hero.save());
 function findAction() {
   if (!player.alive || player.action || !player.grounded) return null;
   const distance = (at) => Math.hypot(at.x - player.position.x, at.z - player.position.z);
-  const npc = world.npcs.filter((n) => distance(n.root.position) < TALK_RANGE).sort((a, b) => distance(a.root.position) - distance(b.root.position))[0];
-  if (npc) return { text: `Bicara dengan ${npc.name}`, run: () => talkTo(npc) };
+  const npc = world.npcs.filter((n) => !n.mute && distance(n.root.position) < TALK_RANGE).sort((a, b) => !!a.follows - !!b.follows || distance(a.root.position) - distance(b.root.position))[0];
+  const door = travel.action(player.position);
+  if (door && (!npc || npc.route || npc.follows)) return door; // nobody strolling by gets in the way
+  if (npc && !npc.follows) return { text: `Bicara dengan ${npc.name}`, run: () => talkTo(npc) };
+  const deep = lamaAction(distance);
+  if (deep) return deep;
   const thing = game.gather.near(player.position);
   if (thing) return { text: `Ambil ${ITEMS[thing.item].name.toLowerCase()}`, run: () => game.gather.take(thing, game) };
   const spot = game.mining.near(player.position);
   if (spot) return { text: `Cangkul ${KINDS[spot.kind].name}`, run: () => player.dig(spot) };
   if (boss.state === 'dormant' && distance(world.altar) < 4.2) return { text: 'Cabut pedang Raja Tengkorak', run: wakeKing };
+  return npc ? { text: `Bicara dengan ${npc.name}`, run: () => talkTo(npc) } : null;
+}
+
+// The sealed door at the back of the palace hall, and the gate out of the old city again.
+function lamaAction(distance) {
+  if (distance(world.lamaDoor) < 3.2) {
+    if (quests.state('ksatria') !== 'done') return { text: 'Periksa pintu bersegel', run: () => {
+      fx.impactSparks(world.lamaDoor.clone().setY(2), 1, [0xb36bff, 0xffffff]);
+      hud.toast('Segel bayangan menutup pintu ini. Kalahkan Ksatria Bayang untuk kuncinya', 'danger');
+    } };
+    return { text: 'Masuk ke Arunika Lama', run: () => travelTo({ x: LAMA_EXIT.x, z: LAMA_EXIT.z - 5, turn: LAMA_EXIT.turn, color: 'black' }) };
+  }
+  if (regionOf(player.position) === 'dungeon' && distance(LAMA_EXIT) < 4.5) {
+    return { text: 'Kembali ke Istana Arunika', run: () => travelTo({ x: LAMA_DOOR.x - 2.6, z: LAMA_DOOR.z, turn: LAMA_DOOR.turn, color: 'black' }) };
+  }
   return null;
+}
+
+// R: the Sayap Fajar open (only in Arunika Lama for now) or fold again.
+function useWings() {
+  if (!player.alive) return;
+  if (!hero.wings) return hud.toast('Kamu belum punya sayap. Konon Roh Garuda di Arunika Lama menyimpan Sayap Fajar', 'danger');
+  if (regionOf(player.position) !== 'dungeon' && !player.form) return hud.toast('Sayap Fajar hanya bisa terbuka di Arunika Lama. Di luar sini belum bisa, mungkin di peta berikutnya', 'danger');
+  if (player.transform(!player.form, game) && player.form) hud.toast('Wujud Garuda! Spasi naik, Shift turun, semua skill jadi sihir jarak jauh', 'gold');
 }
 
 function talkTo(npc) {
@@ -390,19 +483,31 @@ function talkTo(npc) {
   if (input.locked) document.exitPointerLock();
   player.facingTarget = Math.atan2(npc.root.position.x - player.position.x, npc.root.position.z - player.position.z);
   let next; // what follows the conversation
+  const smith = [{ text: 'Tempa senjata', run: () => (next = () => openBook('forge', { atForge: true })) }];
   const forge = {
-    'Pandai Besi': [{ text: 'Tempa senjata', run: () => (next = () => openBook('forge', { atForge: true })) }],
+    'Pandai Besi': smith,
+    'Empu Baja': [...smith, ...(hero.wings ? [{ text: 'Tempa sayap', run: () => (next = () => openBook('wings', { atForge: true })) }] : [])],
+    'Roh Garuda': hero.wings ? [{ text: 'Tempa sayap', run: () => (next = () => openBook('wings', { atForge: true })) }] : [],
+    'Nyai Sekar': [{ text: 'Tidur sebentar', run: () => (next = sleep) }],
     'Penjaga Arunika': [{ text: 'Antar aku pulang ke desa', run: () => (next = goHome) }],
   }[npc.name] ?? [];
   const say = (lines, choices = [{ text: 'Selesai' }]) => dialog.open({ name: npc.name, role: npc.role, lines: lines.map((line) => line.replaceAll('{nama}', hero.name)), choices, onClose: () => endTalk(next) });
+  if (npc.portal) {
+    const { lines, choices } = travel.offer(npc, (leave) => (next = leave));
+    return say(lines, choices);
+  }
   const topic = quests.topic(npc);
-  if (!topic) return say(SMALL_TALK[npc.name], [...forge, { text: 'Selesai' }]);
+  if (!topic) return say(SMALL_TALK[npc.topic ?? npc.name], [...forge, { text: 'Selesai' }]);
 
   const { quest, part } = topic;
   say(quest.talk[part], {
     available: [{ text: 'Terima misi', run: () => { quests.accept(quest); say(quest.talk.accepted); } }, ...forge, { text: 'Nanti dulu' }],
     active: [...forge, { text: 'Selesai' }],
-    ready: [{ text: 'Ambil hadiah', run: () => quests.complete(quest, game) }],
+    ready: [{ text: 'Ambil hadiah', run() {
+      quests.complete(quest, game);
+      if (quest.reward.wings) player.fitWings();
+      if (quest.scene) next = () => playScene(quest.scene);
+    } }],
     deliver: [{ text: 'Serahkan', run: () => quests.delivered(npc) }],
   }[part]);
 }
@@ -415,6 +520,35 @@ function endTalk(next) {
   captureMouse();
 }
 
+// The gate guards cross swords with any shadow that comes close, and stand easy when none is left.
+function holdTheGate(dt) {
+  for (const guard of guards) {
+    if (!guard.root.visible) continue;
+    const at = guard.root.position;
+    let foe = null, best = 3.4;
+    for (const shade of shades) {
+      if (!shade.root.visible || ['dormant', 'dead', 'spawn'].includes(shade.state)) continue;
+      const gap = Math.hypot(shade.position.x - at.x, shade.position.z - at.z);
+      if (gap < best) [best, foe] = [gap, shade];
+    }
+    if (guard.acting && !guard.fighting) continue; // playing a part in a scene
+    if (!foe) {
+      if (guard.fighting) guard.relax();
+      guard.fighting = false;
+      continue;
+    }
+    if (!guard.fighting) [guard.fighting, guard.swing] = [true, Math.random()];
+    const want = Math.atan2(foe.position.x - at.x, foe.position.z - at.z), turn = want - guard.root.rotation.y;
+    guard.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 6));
+    if (guard.anim.state !== 'guard' && guard.anim.done) guard.act('guard');
+    if ((guard.swing -= dt) > 0) continue;
+    guard.swing = 1.6 + Math.random() * 1.6;
+    guard.act(Math.random() < 0.6 ? 'fight' : 'stab');
+    const hit = foe.chest.clone();
+    fx.after(0.32, () => fx.impactSparks(hit, 0.55));
+  }
+}
+
 // The guard at the closed city gate knows a short way back.
 function goHome() {
   hero.kind.arrive(fx, player.chest);
@@ -424,33 +558,119 @@ function goHome() {
   endTalk();
 }
 
-// The camera leaves the hero, watches the king rise, and comes back for the fight.
+// The king sleeps under a seal until the hero carries the light that breaks it.
 function wakeKing() {
+  if (['locked', 'available'].includes(quests.state('raja'))) {
+    fx.impactSparks(world.altar.clone().setY(2.4), 1.2, [COLORS.curse, 0xffffff]);
+    return hud.toast('Segelnya terlalu kuat. Selesaikan dulu misi-misi di Lembah Lumira', 'danger');
+  }
+  player.facingTarget = Math.atan2(world.altar.x - player.position.x, world.altar.z - player.position.z);
+  playScene('raja');
+}
+
+// A night at the inn.
+function sleep() {
+  setMode('travel');
+  cutscene.through(() => {
+    player.hp = player.maxHp;
+    player.mp = player.maxMp;
+    hud.toast('Tidurmu nyenyak. HP dan MP pulih', 'gold');
+    backToGame();
+  }, 'black', 0.9);
+}
+
+// Through a door or a portal: the hero is somewhere else when the veil opens.
+function travelTo({ x, z, turn, enter, color, portal }) {
+  setMode('travel');
+  if (player.form) player.transform(false, game);
+  if (portal) hero.kind.arrive(fx, player.chest);
+  cutscene.through(() => {
+    player.position.set(x, 0, z);
+    player.facing = player.facingTarget = turn;
+    cam.yaw = turn + Math.PI;
+    if (enter) hud.enter(enter);
+    if (portal) hero.kind.arrive(fx, player.chest);
+    backToGame();
+  }, color);
+}
+
+// The camera is with the hero again, without flying there.
+function backToGame() {
+  focus.copy(player.position);
+  setMode('play');
+  captureMouse();
+}
+
+// One of the animated scenes in scenes.js, then back to the game.
+function playScene(id) {
+  const { shots, finish, back, mood } = tale[id]();
+  const hidden = !!shots[0].veil, first = shots[0].start;
+  if (!input.locked) captureMouse();
   setMode('scene');
-  const { x, z } = boss.home;
-  const spot = (dx, y, dz) => new THREE.Vector3(x + dx, y, z + dz);
-  player.facingTarget = Math.atan2(x - player.position.x, z - player.position.z);
-  world.kingSword.visible = false;
-  fx.bolt(world.altar.clone().setY(30), world.altar.clone().setY(1), { width: 1, life: 0.4, branches: 4, jag: 0.12, depth: 6, color: 0xb56bff });
-  fx.flash(world.altar, 0xb56bff, 80, 5);
-  fx.shake(0.6);
-  cutscene.play({
-    shots: [
-      { time: 1.3, from: spot(-8, 4.4, -7), to: spot(-7, 3.6, -7), look: spot(0, 0.5, 0) },
-      { time: 2.9, from: spot(-7, 3.6, -7), to: spot(-4.6, 2, -6.4), look: spot(0, 0.5, 0), lookTo: spot(0, 2.7, 0), start: () => boss.awaken(fx) },
-      { time: 2.7, from: spot(-2.6, 0.9, -7.2), to: spot(-1.4, 1.3, -6), look: spot(0, 3.5, 0), card: [boss.name, boss.type.title], start() {
-        boss.roar(fx);
-        fx.flash(spot(-2.5, 2.2, -5), 0xe4d0ff, 70, 0.35); // lights up his face
-      } },
-    ],
-    onEnd() {
-      fx.flash(boss.home, COLORS.curse, 71, 8);
-      boss.startFight();
-      hud.showBoss(boss);
-      homing = 0.8;
-      setMode('play');
-    },
-  });
+  if (!hidden) ambience.play(mood);
+  else shots[0].start = () => {
+    ambience.play(mood, true);
+    first?.();
+  };
+  cutscene.play({ shots, back, onEnd() {
+    due = null;
+    hero.seen[id] = true;
+    ambience.play(null, !!back);
+    finish?.();
+    player.action = null;
+    if (id === 'raja') hud.showBoss(boss);
+    if (id === 'naga') {
+      dragon.wake(fx);
+      hud.showBoss(dragon);
+    }
+    princess.place = null; // she may stand anywhere now
+    const road = quests.list.find((quest) => quest.id === 'sahabat');
+    if (id === 'jalan' && road.state === 'available') quests.accept(road);
+    settle();
+    cam.yaw = player.facingTarget + Math.PI;
+    if (back) focus.copy(player.position);
+    setMode('play');
+  } });
+}
+
+// Scenes that start by themselves, when the hero has a moment.
+function tellStory(dt) {
+  if (mode !== 'play' || !player.alive) return;
+  if (due) {
+    due.wait -= dt;
+    return due.wait <= 0 && playScene(due.id);
+  }
+  if (!player.grounded) return;
+  const { z } = player.position, region = regionOf(player.position);
+  if (region === 'wild' && z > 103 && !hero.seen.jalan && quests.state('raja') === 'done') playScene('jalan');
+  if (region === 'city' && z > 606 && !hero.seen.kota) playScene('kota');
+  if (region === 'dungeon' && !hero.seen.lama) playScene('lama');
+}
+
+// Makes the world fit what the hero has done.
+function settle() {
+  const done = (id) => quests.state(id) === 'done';
+  const freed = !due && (done('raja') || quests.state('raja') === 'ready');
+  world.magic.set({ road: done('raja'), freed, city: done('sahabat'), awake: Object.keys(PORTALS).filter((id) => done(PORTALS[id].needs)) });
+  world.beacon.off = !done('panah');
+  princess.settle(!freed ? 'cage' : !done('raja') ? 'hero' : done('sahabat') ? 'palace' : 'village');
+  // Arunika: haunted by the shadows from the day the princess comes home until the dragon falls
+  const beaten = done('kalaraksa') || quests.state('kalaraksa') === 'ready';
+  ambience.haunted = done('sahabat') && !beaten;
+  ambience.freed = beaten;
+  world.lamaSeal.visible = !done('ksatria');
+  const lights = quests.state('garuda');
+  for (const lantern of lanterns) {
+    if (lights === 'done' || lights === 'ready') lantern.seal(false);
+    else if (lights !== 'active') lantern.seal(true);
+  }
+  if (beaten) {
+    if (dragon.state !== 'dead') {
+      dragon.state = 'dormant';
+      dragon.root.visible = false;
+    }
+  } else if (dragon.state === 'dormant') dragon.sleep();
+  dragon.watch = quests.state('kalaraksa') === 'active';
 }
 
 // --- start -------------------------------------------------------------------
@@ -464,21 +684,64 @@ const ENEMIES = [
   at(mine, 'kroco', 6, 8, -0.6), at(mine, 'kroco', -8, 6, 0.6), at(mine, 'prajurit', 9, -3, -1.2),
   at(tomb, 'kroco', -7, 2), at(tomb, 'kroco', 7, 2), at(tomb, 'pemanah', 0, 9, 3.1),
 ];
+// The shadows of Kalaraksa: outside the town walls after the princess is home (they storm the gate
+// and its guards, never the streets), and in the old city below.
+const { siege, westwall, eastwall, east, west, north } = PLACES;
+// Each shade at the gate fights the guard in front of it (see data/people.js for the guards).
+const storm = (type, gx, gz, dx = 0) => ({ type, x: gx + dx, z: gz - 2, facing: Math.atan2(-dx, 2), foe: { x: gx, z: gz } });
+const CITY_SHADES = [
+  storm('bayang', -5.5, 588, -0.3), storm('bayang_prajurit', -2.4, 585.5), storm('bayang', 2.4, 585.5, 0.3), storm('bayang', 5.5, 588),
+  at(siege, 'bayang', -3, -2), at(siege, 'bayang', 3.5, -3),
+  at(westwall, 'bayang_pemanah', -4, 4, 0.5), at(westwall, 'bayang_penyihir', 4, 3, 0.2), at(westwall, 'bayang_pemanah', 6, -4, 0.3), at(westwall, 'bayang_penyihir', -5, -4, 0.6), at(westwall, 'bayang_prajurit', 0, 0, 0.4),
+];
+const KNIGHT = { type: 'ksatria', x: eastwall.x, z: eastwall.z, facing: -2.2 };
+const DEEP_SHADES = [
+  at(east, 'bayang_prajurit', 5, 5, -2.4), at(east, 'bayang_pemanah', -6, 4, 2), at(east, 'bayang', 4, -6, -0.8),
+  at(west, 'bayang_prajurit', -5, 5, 2.4), at(west, 'bayang_penyihir', 6, -4, 0.8), at(west, 'bayang', -4, -6, 0.8),
+  at(north, 'bayang_prajurit', 5, 5, -2.4), at(north, 'bayang_pemanah', -6, 4, 2), at(north, 'bayang_penyihir', 3, -7, -0.4),
+  { type: 'bayang', x: -30, z: 2060 }, { type: 'bayang_prajurit', x: 30, z: 1990 }, { type: 'bayang', x: -40, z: 1962 }, { type: 'bayang_pemanah', x: 34, z: 2064, facing: 3.1 },
+];
 
 async function start() {
-  let enemies, projectiles;
+  let enemies, projectiles, city, knight, deep, things;
   try {
     preloadSprites();
     [world, player, boss, projectiles, ...enemies] = await Promise.all([
-      World.create(scene), Player.create(scene, hero), Boss.create(), Projectiles.create(scene), ...ENEMIES.map((e) => Enemy.create(e)),
+      World.create(scene), Player.create(scene, hero), Boss.create(), Projectiles.create(scene), ...[...ENEMIES, ...CITY_SHADES, KNIGHT, ...DEEP_SHADES].map((e) => Enemy.create(e)),
     ]);
+    deep = enemies.splice(-DEEP_SHADES.length);
+    knight = enemies.pop();
+    city = enemies.splice(-CITY_SHADES.length);
+    things = await Promise.all([
+      ...world.smashables.map((thing) => Breakable.create(thing)),
+      ...[east, west, north].map(({ x, z }) => Breakable.create({ kind: 'lentera', x, z })),
+    ]);
+    await loadDragonBody();
   } catch (err) {
     loading.fail();
     console.error(err);
     return;
   }
   boss.minions = enemies.filter((e) => e.summoned);
-  enemies.push(boss, ...wildlife(world));
+  dragon = new Dragon();
+  lanterns = things.filter((thing) => thing.kind === 'lentera');
+  const done = (id) => quests.state(id) === 'done', beaten = () => done('kalaraksa') || quests.state('kalaraksa') === 'ready';
+  for (const shade of city) {
+    shade.gate = () => done('sahabat') && !beaten();
+    shade.wakeRange = 70; // so the siege is under way before the hero gets there
+  }
+  guards = world.npcs.filter((npc) => npc.guard);
+  shades = city;
+  knight.gate = () => quests.state('ksatria') === 'active';
+  for (const shade of deep) shade.gate = () => !beaten();
+  for (const lantern of lanterns) lantern.locked = () => quests.state('garuda') !== 'active';
+  dragon.onWake = () => {
+    if (!hero.seen.naga) return playScene('naga');
+    dragon.wake(fx);
+    hud.showBoss(dragon);
+  };
+  dragon.onLeave = () => hud.boss === dragon && hud.showBoss(null);
+  enemies.push(boss, ...city, knight, ...deep, dragon, ...things, ...wildlife(world));
   player.position.copy(player.spawnPoint);
   focus.copy(player.spawnPoint);
   scene.add(player.mesh, ...enemies.map((e) => e.root));
@@ -491,22 +754,43 @@ async function start() {
   minimap = new Minimap(hud.minimapEl, world);
   ambience = new Ambience(scene, world, { sun, glow, sky });
   journey = new Journey(player);
-  game = { world, player, enemies, boss, projectiles, shots: new Shots(scene), fx, hud, loot, gather, mining, quests, pet: new Companion(scene), controls: {}, icons: drawIcons(renderer) };
+  game = { world, player, enemies, boss, projectiles, shots: new Shots(scene), fx, hud, loot, gather, mining, quests, pet: new Companion(scene), hero, controls: {}, icons: drawIcons(renderer) };
   game.pet.wear(game);
   menu.game = game;
+  princess = new Princess(world.npcs.find((npc) => npc.name === 'Putri Kirana'));
+  tale = scenes({ game, cutscene, princess, boss, dragon, light: (mood) => ambience.play(mood, true) });
+  travel = new Travel(world, travelTo);
+  quests.onChange = settle;
+  settle();
   world.grass.mesh.visible = settings.values.grass;
   for (const enemy of enemies) {
     enemy.onDeath = ({ position, type, summoned }) => {
+      if (type.prop) { // barrels, crates and chests leave something in the ashes; lanterns free the light
+        if (type.id === 'lentera') quests.enemyKilled('lentera');
+        else {
+          const items = type.prize ? ['bulu', 'bulu', ...(Math.random() < 0.5 ? ['bulu'] : []), Math.random() < 0.5 ? 'hp' : 'mp'] : [];
+          if (!type.prize && Math.random() < 0.35) items.push('bulu');
+          if (!type.prize && Math.random() < 0.2) items.push(Math.random() < 0.5 ? 'hp' : 'mp');
+          loot.drop(position.clone(), { gold: type.prize ? rand([40, 80]) : rand(type.gold), items });
+        }
+        return player.gainXp(type.xp, game);
+      }
       if (type.pet) {
         loot.drop(position.clone().setY(0), { gold: rand(type.gold), items: [eggOf(type.id), ...(Math.random() < 0.4 ? ['hp'] : [])] });
         return player.gainXp(type.xp, game);
       }
-      const king = type.id === 'raja', parts = king ? 4 : 1; // the king leaves a whole pile
+      if (type.id === 'raja' && quests.state('raja') === 'active') due = { id: 'bebas', wait: 1.8 };
+      if (type.id === 'kalaraksa' && quests.state('kalaraksa') === 'active') due = { id: 'runtuh', wait: 2.2 };
+      const king = ['raja', 'kalaraksa', 'ksatria'].includes(type.id), parts = type.id === 'kalaraksa' ? 6 : king ? 4 : 1; // a great foe leaves a whole pile
+      const floor = position.clone();
+      floor.setY(floorAt(floor));
       for (let i = 0; i < parts && !summoned; i++) {
         const items = [Math.random() < 0.5 ? 'hp' : 'mp'];
-        if (king || Math.random() < 0.6) items.push('tulang');
+        if (type.shade) {
+          if (king || Math.random() < 0.3) items.push('bulu');
+        } else if (king || Math.random() < 0.6) items.push('tulang');
         if (king || Math.random() < type.core) items.push('inti');
-        loot.drop(position.clone().setY(0), { gold: Math.round(rand(type.gold) / parts), items });
+        loot.drop(floor, { gold: Math.round(rand(type.gold) / parts), items });
       }
       quests.enemyKilled(type.id);
       if (!summoned) player.gainXp(type.xp, game);
@@ -534,7 +818,7 @@ async function start() {
       for (let t = 0; t < seconds; t += 1 / 60) update(1 / 60);
       draw();
     };
-    window.__game = { ...game, hero, book, openBook, cam, rig, camera, scene, renderer, dialog, menu, cutscene, settings, smooth, step, wakeKing };
+    window.__game = { ...game, dragon, lanterns, things: enemies.filter((e) => e.type.prop), hero, book, openBook, cam, rig, camera, scene, renderer, dialog, menu, cutscene, settings, smooth, step, playScene, travelTo, settle, princess, ambience };
   }
 
   const timer = new THREE.Timer();
@@ -559,6 +843,7 @@ function update(dt) {
 
   const playing = mode === 'play';
   game.controls = { steer: playing && !!view.steer && homing <= 0, live: playing || mode === 'title' };
+  updateAim();
   if (playing) {
     readCameraInput(dt);
     const action = findAction();
@@ -569,6 +854,7 @@ function update(dt) {
       unsaved = 0;
       hero.save();
     }
+    tellStory(dt);
   }
   if (mode === 'title') stage.update(gdt, player, cam.yaw);
   player.update(gdt, mode === 'title' ? stage : input, cam.yaw, game);
@@ -576,10 +862,12 @@ function update(dt) {
   if (playing) {
     for (const e of game.enemies) e.update(gdt, game);
     journey.update(game);
+    princess.update(gdt, player, world);
   }
-  if (mode === 'scene') boss.anim.update(gdt);
-  if (hud.boss && (boss.state === 'dormant' || (boss.state === 'dead' && boss.timer > 1.6))) hud.showBoss(null);
-  world.kingSword.visible = boss.state === 'dormant' && mode !== 'scene';
+  if (mode === 'scene') for (const { root, anim } of game.enemies) if (root.visible) anim.update(gdt);
+  const shown = hud.boss;
+  if (shown && (['dormant', 'sleep'].includes(shown.state) || (shown.state === 'dead' && shown.timer > 1.6))) hud.showBoss(null);
+  world.kingSword.visible = boss.state === 'dormant' && !world.swordTaken;
   game.projectiles.update(playing ? gdt : 0, game);
   game.shots.update(game.controls.live ? gdt : 0, game);
   game.loot.update(gdt, game);
@@ -587,8 +875,10 @@ function update(dt) {
   game.mining.update(gdt, player.position, fx);
   placeCamera(dt);
   quests.update(gdt, camera, view.close, game, (playing && !hud.boss) || mode === 'pause');
-  world.update(gdt, focus, player.position);
-  ambience.update(gdt, player, fx);
+  const center = cutscene.away ? cutscene.look : focus;
+  world.update(gdt, center, hero, player.position);
+  holdTheGate(gdt);
+  ambience.update(gdt, cutscene.away ? center : player.position, player, fx, world.magic.cage.visible);
   fx.update(gdt);
   dialog.update(dt);
   hud.update(gdt, player);

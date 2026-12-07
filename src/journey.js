@@ -1,11 +1,11 @@
-import { PLACES, CAMPS, isWild } from './map.js';
+import { PLACES, CAMPS, LAMA_EXIT, regionOf } from './map.js';
 import { sprite } from './vfx/textures.js';
 
 // The long road south: the name of every land the hero walks into, and the campfires. Whoever
 // falls gets up again at the last fire he passed.
 const FIRE_REACH = 9;
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const lands = Object.values(PLACES).filter((place) => place.home);
+const lands = Object.values(PLACES).filter((place) => place.home && place !== PLACES.city);
 
 export class Journey {
   constructor(player) {
@@ -17,12 +17,28 @@ export class Journey {
   update({ player, hud, fx }) {
     const { position: at, spawnPoint } = player;
     if (!player.alive) return;
-    if (!isWild(at)) {
+    const region = regionOf(at);
+    // in the old city one gets up again at its gate
+    if (region === 'dungeon') {
+      if (this.land === PLACES.lama) return;
+      this.land = PLACES.lama;
+      hud.enter(PLACES.lama);
+      this.before = spawnPoint.clone();
+      spawnPoint.set(LAMA_EXIT.x, 0, LAMA_EXIT.z - 5);
+      return;
+    }
+    if (this.before) {
+      spawnPoint.copy(this.before);
+      this.before = null;
+    }
+    if (region !== 'wild') {
       if (at.z < 60 && this.fire) { // back home
         this.fire = null;
         spawnPoint.copy(this.home);
       }
-      this.land = null;
+      if (region === 'room') return;
+      if (region === 'city' && this.land !== PLACES.city) hud.enter(PLACES.city);
+      this.land = region === 'city' ? PLACES.city : null;
       return;
     }
     const land = lands.find((place) => far(at, place) < place.r);

@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ROADS, ROAD_WIDTH, PLACES, HOUSES, GATE_Z, WILD_END, LAVA, CAMPS, BRIDGES, riverX, riverHalf, seeded, distToRoad, wildRoad } from '../map.js';
+import { ROADS, ROAD_WIDTH, PLACES, HOUSES, TOWN, CITY, GATE_Z, WILD_END, LAVA, CAMPS, BRIDGES, riverX, riverHalf, seeded, distToRoad, wildRoad } from '../map.js';
 
-// The ground is two hand-painted pictures, one of the valley and one of the wilds: grass, worn dirt
+// The ground is three hand-painted pictures, of the valley, the wilds and the town: grass, worn dirt
 // roads, sand along the river, burnt soil at the camp. The grass blades and the maps reuse them.
 // x, z: middle of a picture · w, h: game units it covers; beyond it the edge colours go on
 export const VALLEY = { x: 0, z: 0, w: 200, h: 200 };
 export const WILDS = { x: 0, z: 348, w: 256, h: 512 };
-export const SEAM = 96;  // south of this line the second picture is used
+export const TOWNLAND = { x: 5, z: 660, w: 124, h: 124 };
+export const SHEETS = [VALLEY, WILDS, TOWNLAND];
+export const SEAM = 96;  // south of this line the second picture is used…
+export const GATE_SEAM = 600; // …and south of this one the third
 const WEST = 350;
-const NORTH = -350, SOUTH = 800;
+const NORTH = -350, SOUTH = 880;
 const BANK = 0.2;        // the grass ends this far from the water
 
 function canvas({ x, z, w, h }, pixels) { // pixels from side to side
@@ -126,7 +129,7 @@ export function paintValley() {
 export function paintWilds(valley) {
   const [c, g] = canvas(WILDS, 2048);
   const rnd = seeded(11);
-  const { meadow, grove, lake, lair, city } = PLACES;
+  const { meadow, grove, lake, lair, gate } = PLACES;
   const around = ({ x, z, r }, reach = 1) => {
     const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r * reach;
     return [x + Math.sin(a) * d, z + Math.cos(a) * d];
@@ -167,7 +170,7 @@ export function paintWilds(valley) {
   paintRoads(g, [wildRoad], rnd);
   for (const { x, z } of CAMPS) blot(g, x, z, 5.5, '170,140,88', 0.9);
   // paving before the town gate, wider toward the wall
-  for (let z = city.z - 14, row = 0; z < WILD_END + 6; z += 1.1, row++) {
+  for (let z = gate.z - 12, row = 0; z < WILD_END + 6; z += 1.1, row++) {
     const wide = 4 + row * 0.5;
     for (let x = -wide + (row % 2) * 0.8; x < wide; x += 1.6) {
       if (rnd() < 0.1 + (x / wide) ** 2 * 0.4) continue;
@@ -194,6 +197,61 @@ export function paintWilds(valley) {
   return c;
 }
 
+// The gardens of the town: [x, z, width, length].
+export const GARDENS = [[-15.5, 677, 15, 15], [15.5, 677, 15, 15]];
+
+// The paved town: cobbles everywhere, pale slabs along the avenue, lawns in the gardens.
+export function paintTown() {
+  const [c, g] = canvas(TOWNLAND, 2048);
+  const rnd = seeded(19);
+  paintGrass(g, TOWNLAND, rnd);
+  const stones = (x0, x1, z0, z1, wide, long, shade, gap = 0.06) => {
+    for (let z = z0, row = 0; z < z1 - 0.01; z += long, row++) {
+      for (let x = x0 - (row % 2) * wide * 0.5; x < x1 - 0.01; x += wide) {
+        const left = Math.max(x0, x), right = Math.min(x1, x + wide);
+        if (right - left < 0.2) continue;
+        g.fillStyle = `rgb(${shade(rnd()).map(Math.round).join()})`;
+        g.beginPath();
+        g.roundRect(left + gap, z + gap, right - left - gap * 2, Math.min(long, z1 - z) - gap * 2, 0.16);
+        g.fill();
+      }
+    }
+  };
+  const { x0, x1, z1 } = CITY;
+  g.fillStyle = '#a08c6b';
+  g.fillRect(x0 - 2, 598, x1 - x0 + 5, z1 - 595);
+  stones(x0 - 2, x1 + 3, 598, z1 + 3, 1.5, 1, (r) => [196 + r * 26, 178 + r * 24, 146 + r * 24]);
+  // the avenue from the gate over the plaza to the palace, with a border of blue slabs
+  const avenue = (ax, bx, az, bz) => {
+    g.fillStyle = '#8f8f9a';
+    g.fillRect(ax, az, bx - ax, bz - az);
+    stones(ax, bx, az, bz, 1.7, 1.7, (r) => [222 + r * 18, 211 + r * 18, 190 + r * 18]);
+    for (const x of ax === -5 ? [ax, bx - 0.8] : []) stones(x, x + 0.8, az, bz, 0.8, 1.3, (r) => [98 + r * 22, 138 + r * 22, 178 + r * 22]);
+  };
+  avenue(-5, 5, 598, 692);
+  avenue(-16, 24, 648, 654);
+  avenue(-12, 12, 686, 694);
+  avenue(22.5, 27, 604, 700);
+  for (const [x, z, w, h] of GARDENS) {
+    g.fillStyle = '#8d8d99';
+    g.fillRect(x - w / 2 - 0.5, z - h / 2 - 0.5, w + 1, h + 1);
+    g.save();
+    g.beginPath();
+    g.rect(x - w / 2, z - h / 2, w, h);
+    g.clip();
+    g.fillStyle = '#7cb342';
+    g.fillRect(x - w / 2, z - h / 2, w, h);
+    for (let i = 0; i < 40; i++) blot(g, x + (rnd() - 0.5) * w, z + (rnd() - 0.5) * h, 1.5 + rnd() * 3, i % 2 ? '150,205,86' : '98,162,58', 0.5);
+    g.fillStyle = '#dcc79c';
+    g.fillRect(x - w / 2, z - 1, w, 2);
+    g.fillRect(x - 1, z - h / 2, 2, h);
+    disc(g, x, z, 3.1);
+    g.restore();
+  }
+  for (const [, , x, z, , size] of TOWN) blot(g, x, z, size * 0.85, '120,98,72', 0.5);
+  return c;
+}
+
 // White where grass may grow, black elsewhere.
 function mask(sheet) {
   const [c, g] = canvas(sheet, 1024), { x, z, w, h } = sheet;
@@ -207,10 +265,10 @@ function mask(sheet) {
 }
 
 export function wildsMask() {
-  const [c, g] = mask(WILDS), { lair, city } = PLACES;
+  const [c, g] = mask(WILDS), { lair, gate } = PLACES;
   for (const { x, z } of CAMPS) disc(g, x, z, 3.6);
   for (const [x, z, r] of LAVA) disc(g, x, z, r * 2);
-  g.fillRect(-11, city.z - 5, 22, 30);
+  g.fillRect(-11, gate.z - 3, 22, 30);
   // only a few dry tufts where the dragons live
   g.filter = 'none';
   const fade = g.createRadialGradient(lair.x, lair.z, 20, lair.x, lair.z, 46);
@@ -271,7 +329,7 @@ function buildLand(scene, painting, { x, z, w, h }, from, to) {
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= texture2D(uDetail, ((vMapUv - 0.5) * uSheet.xy + uSheet.zw) * 0.23).rgb * 1.2;');
   };
   const bank = [];
-  for (let at = from; at < to; at += at >= -130 && at < 620 ? 2 : 10) bank.push(at);
+  for (let at = from; at < to; at += at >= -130 && at < 730 ? 2 : 10) bank.push(at);
   bank.push(to);
   for (const side of [-1, 1]) {
     const outline = bank.map((at) => new THREE.Vector2(riverX(at) + side * (riverHalf(at) + BANK), -at));
@@ -287,7 +345,7 @@ function buildLand(scene, painting, { x, z, w, h }, from, to) {
 }
 let fleck, ripple;
 
-export const buildLands = (scene, [valley, wilds]) => [buildLand(scene, valley, VALLEY, NORTH, SEAM), buildLand(scene, wilds, WILDS, SEAM, SOUTH)];
+export const buildLands = (scene, [valley, wilds, town]) => [buildLand(scene, valley, VALLEY, NORTH, SEAM), buildLand(scene, wilds, WILDS, SEAM, GATE_SEAM), buildLand(scene, town, TOWNLAND, GATE_SEAM, SOUTH)];
 
 // A strip that follows the river. rows(half): [distance from the middle, height, colour] each
 function ribbon(rows) {
@@ -490,6 +548,7 @@ export function buildFloors(scene) {
   const floors = [
     [0, 0, 9.6, { stone: [206, 190, 158], gap: '#9a8259' }],
     [tomb.x, tomb.z, tomb.r + 0.5, { stone: [128, 130, 142], gap: '#4b4a50', rune: '#a35be8' }],
+    [PLACES.city.x, PLACES.city.z, 14, { stone: [222, 208, 186], gap: '#8a8d9c', rune: '#4f8fd0' }],
   ];
   for (const [x, z, r, look] of floors) {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshStandardMaterial({

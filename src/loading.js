@@ -2,19 +2,24 @@ import * as THREE from 'three';
 
 // Drives the loading screen that index.html shows first: the sword fills up as files arrive.
 const TIPS = [
-  'Senjata musuh berkilat merah? Bertahan dengan S atau berguling dengan Q.',
-  'Tekan A tiga kali untuk kombo.',
+  'Senjata musuh berkilat merah? Bertahan dengan 5 atau berguling dengan Q.',
+  'Tekan 1 tiga kali untuk kombo.',
   'Archer dan Penyihir otomatis membidik musuh terdekat.',
   'Penyihir: bekukan musuh dulu, lalu bakar. Lukanya jauh lebih parah.',
   'Tanda ! di atas kepala warga berarti ada misi baru.',
   'MP pulih pelan. Ramuan biru mengisinya seketika.',
   'Tekan V saat bermain untuk mengganti sudut pandang kamera.',
-  'Panah musuh bisa ditahan dengan S, asal kamu menghadap ke arahnya.',
+  'Panah musuh bisa ditahan dengan 5, asal kamu menghadap ke arahnya.',
   'Naik level? Tekan C dan bagikan poinmu.',
   'Batu berbintik jingga berisi bijih. Dekati, lalu tekan F untuk mencangkul.',
   'Pandai Besi bisa menempa senjatamu sampai +12.',
-  'R adalah jurus pamungkas. Butuh 100 MP dan 100 detik untuk pulih.',
+  '4 adalah jurus pamungkas. Butuh 100 MP dan 100 detik untuk pulih.',
   'Setiap karakter punya level dan barangnya sendiri.',
+  'Putri Kirana menunggu di Makam Raja. Selesaikan misi satu per satu untuk menolongnya.',
+  'Penjaga portal mengantarmu ke wilayah yang sudah terbuka.',
+  'Saat cerita diputar, F untuk lanjut dan Spasi untuk melewati.',
+  'Di Arunika Lama, tekan R untuk membuka sayap. Spasi untuk naik, Shift untuk turun.',
+  'Tong dan peti di Arunika Lama meledak kalau dipukul. Musuh di dekatnya ikut terbakar.',
   'Hewan liar di luar gerbang selatan meninggalkan telur. Tekan P untuk menetaskannya.',
   'Telur dari hewan yang sama membuat pet-mu naik level.',
 ];

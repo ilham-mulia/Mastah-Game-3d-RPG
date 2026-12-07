@@ -10,6 +10,7 @@ const KINDS = {
   bone: { speed: 11, reach: 0.95, color: 0xff6bd6 },                // the king's volleys fly straight
   ember: { speed: 10, reach: 0.95, turn: 0.4, color: 0xff7a2c },    // a wild dragon's breath
   spark: { speed: 13, reach: 0.8, color: 0xffd25a },                // a wild fox's lightning
+  dark: { speed: 17, reach: 1.4, turn: 0.55, color: 0xa04dff, scale: 2.2 }, // Kalaraksa's shadow fire
 };
 const LIFE = 4;
 const AIM_HEIGHT = 1.25;
@@ -66,7 +67,7 @@ export class Projectiles {
       const dx = player.position.x - shot.at.x, dz = player.position.z - shot.at.z;
       const height = shot.at.y - player.position.y;
       if (!shot.dodged && player.alive && Math.hypot(dx, dz) < shot.reach && height > -0.3 && height < 2.6) {
-        const result = player.receiveHit({ damage: shot.damage, from: step.copy(shot.at).addScaledVector(shot.dir, -3), fx });
+        const result = player.receiveHit({ damage: shot.damage, from: step.copy(shot.at).addScaledVector(shot.dir, -3), fx, ranged: true });
         if (result !== 'dodged') return this.burst(shot, fx);
         shot.dodged = true; // flies on past him
       }
@@ -82,9 +83,9 @@ export class Projectiles {
       p.emit('light_01', { at: shot.at, size: [0.3, 0.05], life: 0.22, alpha: 0.7, color: 0xfff0c4 });
       return;
     }
-    const { color } = shot;
-    p.emit('light_01', { at: shot.at, size: [1.9, 1.5], life: 0.07, color, fadeIn: 0.01 });
-    p.emit('light_01', { at: shot.at, size: [0.8, 0.7], life: 0.07, color: 0xffffff, fadeIn: 0.01 });
+    const { color, scale = 1 } = shot;
+    p.emit('light_01', { at: shot.at, size: [1.9 * scale, 1.5 * scale], life: 0.07, color, fadeIn: 0.01 });
+    p.emit('light_01', { at: shot.at, size: [0.8 * scale, 0.7 * scale], life: 0.07, color: 0xffffff, fadeIn: 0.01 });
     shot.spark -= dt;
     if (shot.spark > 0) return;
     shot.spark = 0.035;

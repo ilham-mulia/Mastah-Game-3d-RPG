@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { VALLEY, WILDS, SEAM } from './ground.js';
+import { VALLEY, WILDS, SEAM, GATE_SEAM } from './ground.js';
 
 // A carpet of grass that always surrounds the hero: blades that fall behind reappear ahead.
 // They take their colour from the painted ground, so they blend in, and sway in the wind.
@@ -49,7 +49,7 @@ export class Grass {
           bool wild = spot.y > ${SEAM.toFixed(1)};
           vec2 at = wild ? ${within(WILDS)} : ${within(VALLEY)};
           float grow = smoothstep(0.35, 0.95, wild ? textureLod(uWildMask, at, 0.0).r : textureLod(uMask, at, 0.0).r) * (1.0 - smoothstep(0.34, 0.5, distance(spot, uCenter) / ${AREA.toFixed(1)}));
-          grow *= 0.65 + aSpot.w * 0.75;
+          grow *= (0.65 + aSpot.w * 0.75) * step(spot.y, ${(GATE_SEAM - 4).toFixed(1)}); // the town is paved
           float c = cos(aSpot.z * 6.283), s = sin(aSpot.z * 6.283);
           vec3 transformed = vec3(c * position.x - s * position.z, position.y, s * position.x + c * position.z) * grow;
           float wind = sin(uTime * 1.7 + spot.x * 0.22 + spot.y * 0.16) + 0.5 * sin(uTime * 3.9 + spot.x * 0.9);

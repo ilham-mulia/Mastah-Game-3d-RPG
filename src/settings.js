@@ -11,6 +11,8 @@ const DEFAULTS = {
   sensitivity: 100,   // mouse, %
   turnSpeed: 100,     // turning with the keys, %
   invertY: false,
+  mouseAim: true,     // attacks go where the mouse points
+  cursorPlay: false,  // play with a free cursor instead of a captured mouse
   shake: true,
   numbers: true,
   softFlashes: false,

@@ -61,9 +61,9 @@ export class Loot {
 
   toss(mesh, at, angle, data) {
     const speed = 2 + Math.random() * 1.2;
-    mesh.position.set(at.x, 1, at.z);
+    mesh.position.set(at.x, (at.y ?? 0) + 1, at.z);
     this.scene.add(mesh);
-    this.items.push({ mesh, ...data, age: 0, grounded: false, vel: new THREE.Vector3(Math.sin(angle) * speed, 6 + Math.random() * 2, Math.cos(angle) * speed) });
+    this.items.push({ mesh, ...data, floor: at.y ?? 0, age: 0, grounded: false, vel: new THREE.Vector3(Math.sin(angle) * speed, 6 + Math.random() * 2, Math.cos(angle) * speed) });
   }
 
   update(dt, { player, world, fx, hud }) {
@@ -76,17 +76,17 @@ export class Loot {
         vel.y -= GRAVITY * dt;
         p.addScaledVector(vel, dt);
         world.resolveCollision(p, 0.3); // never lands inside a tent
-        if (p.y <= REST_HEIGHT && vel.y < 0) {
-          p.y = REST_HEIGHT;
+        if (p.y <= item.floor + REST_HEIGHT && vel.y < 0) {
+          p.y = item.floor + REST_HEIGHT;
           if (vel.y < -4) vel.set(vel.x * 0.5, -vel.y * 0.4, vel.z * 0.5);
           else item.grounded = true;
         }
       } else if (item.kind !== 'gold') {
-        p.y = 0.25 + Math.sin(item.age * 2.4) * 0.1;
+        p.y = item.floor + 0.25 + Math.sin(item.age * 2.4) * 0.1;
       }
       mesh.rotation.y += dt * (item.kind === 'gold' ? 4 : 1.4);
 
-      if (item.grounded && player.alive) {
+      if (item.grounded && player.alive && Math.abs(player.position.y - item.floor) < 3) {
         const dx = player.position.x - p.x, dz = player.position.z - p.z;
         const dist = Math.hypot(dx, dz);
         if (item.kind === 'gold') {

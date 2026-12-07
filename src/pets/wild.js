@@ -11,7 +11,7 @@ import { PETS } from './kinds.js';
 const NEAR = 64;        // beyond this it isn't there at all
 const ROAM = 8;         // how far it strolls from home
 const NOTICE = 10;
-const COMES_BACK = 30;  // seconds after it was beaten
+const COMES_BACK = 60;  // seconds after it was beaten
 
 export class Wild extends Enemy {
   constructor(id, spot) {

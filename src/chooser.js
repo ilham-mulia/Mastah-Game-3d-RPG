@@ -5,8 +5,8 @@ import { looksOf } from './look.js';
 // The page where a game starts: who to be, what to be called and what to look like. The hero on
 // the stage changes at once and shows off.
 
-const KEYS = { walk: '↑ / ↓ / ← / →', run: 'W', slash: 'A', stab: 'D', slam: 'E', ultimate: 'R', block: 'S', roll: 'Q', jump: 'Spasi' };
-const SHARED = { walk: { name: 'Jalan', note: 'Cukup dengan tombol panah' }, run: { name: 'Lari', note: 'Tahan sambil berjalan' }, jump: { name: 'Lompat', note: '' } };
+const KEYS = { walk: 'W / A / S / D', run: 'Shift', slash: '1 / Klik kiri', stab: '2 / Klik kanan', slam: '3', ultimate: '4', block: '5 / Klik tengah', roll: 'Q', jump: 'Spasi' };
+const SHARED = { walk: { name: 'Jalan', note: 'Tombol panah juga bisa' }, run: { name: 'Lari', note: 'Tahan sambil berjalan' }, jump: { name: 'Lompat', note: '' } };
 
 export const keycaps = (text) => text.split(' / ').map((k) => `<kbd>${k}</kbd>`).join(' ');
 

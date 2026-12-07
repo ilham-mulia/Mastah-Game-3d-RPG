@@ -55,6 +55,16 @@ Karakter KayKit tingginya ±2,5 unit, kita anggap 1,6 m, sehingga 1 m = **1,55 u
 | Gunung/bukit latar    | ×22–36       |
 | Pohon, batu, semak    | ×1 (sudah pas) |
 
+## Naga Kalaraksa (Sketchfab, CC-BY-4.0)
+
+- `public/assets/sketchfab/black-dragon.glb`: "Black Dragon" oleh GadgetHamster,
+  https://sketchfab.com/3d-models/black-dragon-3edfd31e2825488484f10f459e209dac.
+  Lisensi CC-BY-4.0, jadi nama pembuat **wajib** dicantumkan (sudah ada di README).
+  Teks lisensi aslinya ada di `public/assets/sketchfab/black-dragon-LICENSE.txt`.
+- Diubah: 4 tekstur 4096 px dikecilkan ke 1024/512 px lalu dijadikan satu file .glb (2,9 MB).
+- Animasi bawaan dari Sketchfab hanya 1 frame per gerakan, jadi dipakai sebagai pose.
+  Kepakan sayap, ekor, leher, dan rahang digerakkan lewat kode di `src/dragonBody.js`.
+
 ## Kode yang memuat aset
 
 - `src/assets.js` — memuat GLB/GLTF sekali lalu menyalinnya (cache).

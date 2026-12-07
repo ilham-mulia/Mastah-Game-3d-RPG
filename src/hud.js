@@ -13,14 +13,17 @@ const ICONS = {
   mp: flask('blue'),
 };
 
-const SLOTS = { slash: 'A', stab: 'D', slam: 'E', ultimate: 'R', block: 'S', roll: 'Q', run: 'W' };
+const SLOTS = { slash: '1', stab: '2', slam: '3', ultimate: '4', block: '5', roll: 'Q', run: 'Shift' };
 const RUN = { name: 'Lari', icon: ICONS.run };
 const ITEMS = [
-  { id: 'hp', key: '1', name: 'Ramuan HP' },
-  { id: 'mp', key: '2', name: 'Ramuan MP' },
+  { id: 'hp', key: 'Z', name: 'Ramuan HP' },
+  { id: 'mp', key: 'X', name: 'Ramuan MP' },
 ];
 
 const face = (key, name) => `<kbd>${key}</kbd><em>${name}</em>`;
+// A little mouse with the button that also does the move.
+const MOUSE = { slash: ['kiri', 'M6 1.4V7H1.2V6A4.8 4.8 0 0 1 6 1.4Z'], stab: ['kanan', 'M6 1.4V7h4.8V6A4.8 4.8 0 0 0 6 1.4Z'], block: ['tengah', 'M5.1 3h1.8v3.4H5.1Z'] };
+const mouse = (id) => MOUSE[id] ? `<svg class="mouse" viewBox="0 0 12 16" role="img" aria-label="klik ${MOUSE[id][0]}"><rect x="1" y="1" width="10" height="14" rx="5"/><path d="${MOUSE[id][1]}"/></svg>` : '';
 
 export class Hud {
   constructor() {
@@ -112,7 +115,7 @@ export class Hud {
       const { name, icon } = moves[id] ?? RUN, cost = skills[id]?.cost;
       return `<div class="slot" data-id="${id}">
         <div class="icon"><svg viewBox="0 0 24 24">${icon}</svg>${cost ? `<u>${cost}</u>` : ''}<div class="cd"><span></span></div></div>
-        ${face(key, name)}
+        <span class="keys"><kbd>${key}</kbd>${mouse(id)}</span><em>${name}</em>
       </div>`;
     }).join('');
     this.findSlots(this.skillsEl);

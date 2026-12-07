@@ -1,5 +1,5 @@
-import { HOUSES, BRIDGES, LAVA, riverX, riverHalf } from './map.js';
-import { VALLEY, WILDS, SEAM } from './world/ground.js';
+import { HOUSES, TOWN, BRIDGES, LAVA, PLACES, riverX, riverHalf, regionOf } from './map.js';
+import { SHEETS, SEAM, GATE_SEAM } from './world/ground.js';
 import { ITEMS } from './items.js';
 
 // The round map in the corner. It turns with the camera, so up is always where you look.
@@ -7,10 +7,10 @@ const SIZE = 184;         // CSS pixels
 const VIEW = 66;          // game units from side to side
 const BAKED = 5;          // pixels per game unit
 
-// Both painted grounds with water, trees and roofs drawn on; also used for the map page.
+// The painted grounds with water, trees and roofs drawn on; also used for the map page.
 // Returns [{ image, x, z, w, h }], the place each one covers.
 let baked;
-export const bakeMaps = (world) => (baked ??= [VALLEY, WILDS].map((sheet, i) => ({ ...sheet, image: bakeMap(world, world.paintings[i], sheet) })));
+export const bakeMaps = (world) => (baked ??= SHEETS.map((sheet, i) => ({ ...sheet, image: bakeMap(world, world.paintings[i], sheet) })));
 
 function bakeMap(world, painting, { x: mx, z: mz, w, h }) {
   const c = document.createElement('canvas');
@@ -43,10 +43,10 @@ function bakeMap(world, painting, { x: mx, z: mz, w, h }) {
   }
   g.strokeStyle = '#4a1f10';
   g.lineWidth = 0.5;
-  for (const [, color, x, z] of HOUSES) {
+  for (const [, color, x, z, , size = 6] of [...HOUSES, ...TOWN]) {
     g.fillStyle = { red: '#c2492f', blue: '#3d6fb8', yellow: '#dba032', green: '#4e9a55' }[color];
     g.beginPath();
-    g.roundRect(x - 2.8, z - 2.8, 5.6, 5.6, 0.8);
+    g.roundRect(x - size * 0.47, z - size * 0.47, size * 0.94, size * 0.94, 0.8);
     g.fill();
     g.stroke();
   }
@@ -69,6 +69,9 @@ export class Minimap {
     this.wait = 0.05;
     const { g } = this, mid = SIZE / 2, zoom = SIZE / VIEW;
     const { x: px, z: pz } = player.position;
+    const inside = regionOf(player.position) === 'room';
+    g.canvas.style.visibility = inside ? 'hidden' : ''; // nothing to find indoors
+    if (inside) return;
     const cos = Math.cos(yaw), sin = Math.sin(yaw);
     const reach = mid - 9;
 
@@ -78,13 +81,29 @@ export class Minimap {
     g.beginPath();
     g.arc(mid, mid, mid - 2, 0, 7);
     g.clip();
-    g.fillStyle = '#7cb342';
+    const lama = pz > 1500; // the old city has no painted map: dark stone, its islands and the altar
+    g.fillStyle = lama ? '#2b2838' : '#7cb342';
     g.fillRect(0, 0, SIZE, SIZE);
     g.translate(mid, mid);
     g.rotate(yaw);
     g.scale(zoom, zoom);
-    for (const { image, x, z, w, h } of this.maps) {
-      const top = z - h / 2 < SEAM && z > SEAM ? SEAM - z + h / 2 : 0; // where both cover the ground, the valley's counts
+    if (lama) {
+      g.fillStyle = '#5b4f86';
+      g.strokeStyle = '#b36bff';
+      g.lineWidth = 0.5;
+      for (const { x, z, r } of world.islands) {
+        g.beginPath();
+        g.arc(x - px, z - pz, r, 0, 7);
+        g.fill();
+        g.stroke();
+      }
+      g.fillStyle = '#e0a52e';
+      g.beginPath();
+      g.arc(PLACES.altar.x - px, PLACES.altar.z - 3 - pz, 5, 0, 7);
+      g.fill();
+    }
+    for (const [i, { image, x, z, w, h }] of lama ? [] : this.maps.entries()) {
+      const top = Math.max(0, [-Infinity, SEAM, GATE_SEAM][i] - z + h / 2); // where two cover the ground, the northern one counts
       if (Math.abs(px - x) < w / 2 + VIEW && Math.abs(pz - z) < h / 2 + VIEW) g.drawImage(image, 0, top * BAKED, image.width, image.height - top * BAKED, x - w / 2 - px, z - h / 2 + top - pz, w, h - top);
     }
     g.restore();
@@ -125,8 +144,9 @@ export class Minimap {
     };
 
     for (const { item, at } of gather.list) if (ITEMS[item].quest) mark(at, dot('#ffd54a', 3.5));
-    for (const e of enemies) if (e.alive) mark(e.position, e.type.pet ? dot('#ff9ad8', 4) : e.type.id === 'raja' ? dot('#b45cff', 7) : dot('#f0432f', 4));
+    for (const e of enemies) if (e.alive && (!e.type.prop || e.type.seal)) mark(e.position, e.type.pet ? dot('#ff9ad8', 4) : e.type.seal ? dot('#ffd36b', 5) : ['raja', 'kalaraksa', 'ksatria'].includes(e.type.id) ? dot('#b45cff', 7) : dot('#f0432f', 4));
     for (const npc of world.npcs) {
+      if (regionOf(npc.root.position) === 'room') continue;
       const symbol = npc.marker?.visible && npc.marker.element.textContent;
       mark(npc.root.position, symbol ? letter(symbol, '#ffd23f') : dot('#8fe0ff', 3.5));
     }

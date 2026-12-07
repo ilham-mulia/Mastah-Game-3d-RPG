@@ -3,7 +3,7 @@ import { looksOf } from './look.js';
 import { PETS, petPower } from './pets/kinds.js';
 
 // Everything about a hero that stays between visits: name, level, points, bag, weapon, looks,
-// quests. It is kept in the browser, separately for every character.
+// story. It is kept in the browser, separately for every character.
 const LAST = 'mastah.karakter'; // who was played last
 
 export const MAX_LEVEL = 10;
@@ -33,9 +33,11 @@ const FRESH = ({ name, look }) => ({
   fails: 0,      // failed tries since the last success
   honed: 0,      // extra attack from the blacksmith's thank-you
   look: { ...look },
-  quests: {},    // id → { state, count }
+  story: {},     // quest id → { state, count }
+  seen: {},      // animated scenes that play only once
   pets: {},      // hatched animals: id → level
   pet: '',       // the one that comes along
+  wings: 0,      // level of the garuda's wings, 0 = none yet (vfx/wings.js)
 });
 
 function read(key) {

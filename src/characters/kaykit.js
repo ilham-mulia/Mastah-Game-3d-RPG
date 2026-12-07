@@ -23,6 +23,17 @@ export function loadClips() {
 // GLTFLoader strips dots from node names, so "handslot.r" arrives as "handslotr".
 const SLOTS = { right: 'handslotr', left: 'handslotl' };
 
+// Room for every movement. Otherwise three.js measures a character in the pose it is first seen in,
+// and leaves it out of the picture once it has climbed out of the ground.
+const ROOM = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.8);
+export function giveRoom(root) {
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    o.boundingSphere = ROOM.clone();
+    o.frustumCulled = true;
+  });
+}
+
 // `path` is relative to the asset root, e.g. 'characters/Knight.glb'.
 // `hold` puts weapon/prop models in the hands: { right: 'weapons/sword_1handed.gltf' }.
 export async function createCharacter(path, { hold = {} } = {}) {
@@ -31,6 +42,7 @@ export async function createCharacter(path, { hold = {} } = {}) {
     const slot = root.getObjectByName(SLOTS[hand]);
     if (slot && item) slot.add(await instance(item));
   }
+  giveRoom(root);
   return { root, clips };
 }
 

@@ -4,12 +4,15 @@ import { KEYS } from './input.js';
 import { METER } from './units.js';
 import { CRITICAL } from './hero.js';
 import { HEROES } from './heroes/index.js';
+import { WINGED } from './heroes/winged.js';
+import { Wings, WING_LEVELS } from './vfx/wings.js';
+import { floorAt } from './map.js';
 import { ITEMS } from './items.js';
 import { Wardrobe } from './look.js';
 import { WeaponTrail } from './vfx/trail.js';
 import { WeaponAura } from './vfx/weaponAura.js';
 import { ShieldDome } from './vfx/shield.js';
-import { sprite } from './vfx/textures.js';
+import { sprite, runeCircle } from './vfx/textures.js';
 import { craftedMaterial, hoe } from './world/props.js';
 
 // Numbers from the PRD (combat sections), in metres.
@@ -25,9 +28,13 @@ const TURN_RATE = 14;
 const RADIUS = 0.35 * METER;
 const BLOCK_ARC = 1.75;              // blocks hits coming from within ±100° of facing
 const AIM_ARC = 0.6;                 // how far beside the camera's direction a shot still finds an enemy
+const MELEE_AIM = 4.5;               // a sword blow turns to the enemy under the mouse this close
 const RESPAWN_DELAY = 2.8;
 const MP_REGEN = 0.02;               // share of the MP per second: one cheap skill every 10 s without potions
 const DIG_AT = 0.36;                 // progress of the swing when the hoe hits the ground
+const FLY_CLIMB = 7 * METER;         // rising or sinking on the wings
+const FLY_TOP = 46;                  // the highest one can fly
+const LEAN = 0.32;                   // tilts forward when flying somewhere
 
 // KayKit clip names for each state. Every character adds attacks of its own and may replace
 // some of these; those are kept as 'archer.slash1' and so on.
@@ -53,7 +60,7 @@ const STATES = {
   death: { clip: 'Death_A', loop: false, speed: 0.9 },
   spawn: { clip: 'Spawn_Ground', loop: false, speed: 0.9 },
 };
-for (const { id, states } of Object.values(HEROES)) {
+for (const { id, states } of [...Object.values(HEROES), ...Object.values(WINGED)]) {
   for (const [state, def] of Object.entries(states)) STATES[`${id}.${state}`] = def;
 }
 
@@ -85,6 +92,11 @@ export class Player {
     this.rollX = 0;
     this.rollZ = 0;
     this.skyTime = 0;                // how long the sky stays dark for the ultimate
+    this.form = null;                // the winged form (heroes/winged.js) while the wings are open
+    this.flying = false;
+    this.lift = 0;                   // seconds of rising by itself, when the wings first open
+    this.wings = new Wings(root);
+    root.rotation.order = 'YXZ';     // turn first, then lean
 
     // Hidden until appear() or the spawn effect brings the hero in.
     this.action = 'spawn';
@@ -100,12 +112,15 @@ export class Player {
 
   // Archer, mage or warrior: see heroes/.
   get kind() {
-    return this.hero.kind;
+    return this.form ?? this.hero.kind;
   }
 
   // Turns into the character the hero has become.
   async become() {
     if (this.action !== 'spawn') this.action = null;
+    this.form = null;
+    this.flying = false;
+    this.fitWings();
     this.cooldowns = { stab: 0, slam: 0, ultimate: 0 };
     this.slashQueued = 0;
     this.combo = 0;                  // which attack of the combo is (or was last) running
@@ -152,6 +167,50 @@ export class Player {
     this.aura.set(this.hero);
     this.hp = Math.min(this.hp, this.maxHp);
     this.mp = Math.min(this.mp, this.maxMp);
+  }
+
+  // The wings of the level the smith has reached, in the colour of the hero's element.
+  fitWings() {
+    this.wings.wear(this.hero.wings, this.hero.kind.colors.main);
+    this.wings.open(!!this.form);
+  }
+
+  // Opens the wings and becomes the winged form, or folds them again. Returns whether it changed.
+  transform(on, { fx, hud, enemies }) {
+    if (on === !!this.form || !this.alive) return false;
+    const { colors } = this.hero.kind, at = this.position.clone();
+    this.form = on ? WINGED[this.hero.kind.id] : null;
+    this.wings.open(on);
+    this.trail.clear();
+    hud.learn(this.kind);
+    if (!on) {
+      this.flying = false;
+      fx.particles.emit('feather', { at: this.chest, radius: 1.2, speed: [1, 3], gravity: 1.5, life: [0.8, 1.4], size: [0.6, 0.4], color: [colors.main, 0xffe58a, 0xffffff], additive: false, spin: [-3, 3], count: 18 });
+      return true;
+    }
+    // light gathers, the wings burst open and push everything away
+    this.action = null;
+    this.cheer('raise');
+    this.flying = true;
+    this.grounded = false;
+    this.lift = 0.45;
+    fx.pillar(at, { radius: 1.8, height: 34, life: 1.4, color: colors.main });
+    fx.pillar(at, { radius: 0.9, height: 34, life: 1.2, color: 0xffd36b });
+    fx.ground(runeCircle(), at, { size: [0.5, 9], life: 2, spin: 1.2, grow: 'back', growTime: 0.4, hold: 0.6, color: colors.main, opacity: 0.9 });
+    fx.ground(sprite('circle_03'), at, { size: [1, 16], life: 0.6, growTime: 0.6, hold: 0.2, color: 0xffd36b });
+    fx.flash(this.chest, colors.main, 90, 3);
+    fx.repeat(0.8, 0.03, (t) => fx.particles.emit('star_04', { at: tmp.set(at.x + Math.sin(t * 20) * (2 - t * 1.6), at.y + t * 3.4, at.z + Math.cos(t * 20) * (2 - t * 1.6)), radius: 0.2, life: [0.4, 0.8], size: [0.55, 0], color: [colors.main, 0xffd36b, 0xffffff], count: 2 }));
+    fx.after(0.35, () => {
+      fx.particles.emit('feather', { at: this.chest, radius: 1, speed: [4, 9], up: [1, 4], gravity: 2, drag: 1.5, life: [1, 1.8], size: [0.8, 0.5], color: [colors.main, 0xffe58a, 0xffffff], additive: false, spin: [-4, 4], count: 30 });
+      fx.dustRing(at, 18, 1.6);
+      fx.shake(0.7);
+      fx.number(this.chest.setY(this.position.y + 3.4), 'Wujud Sayap!', 'combo');
+      for (const e of enemies) {
+        const far = Math.hypot(e.position.x - at.x, e.position.z - at.z);
+        if (e.alive && far < 7 + e.radius) e.takeHit({ damage: 30, from: at, knockback: 12, heavy: true, fx });
+      }
+    });
+    return true;
   }
 
   // Unseen parts still cast their shadow.
@@ -244,9 +303,11 @@ export class Player {
     if (steer && this.canTurn) this.facingTarget = aim;
     const running = input.down(...KEYS.run);
     // Right mouse blocks while the mouse is captured; without capture it turns the camera.
-    const blockHeld = input.down(...KEYS.block) || (input.locked && input.down('Mouse2'));
+    const blockHeld = input.down(...KEYS.block);
 
     if (this.action === 'dead') {
+      this.flying = false;
+      this.position.y = Math.max(floorAt(this.position), this.position.y - dt * 14); // falls from the sky
       this.deadTime += dt;
       if (this.deadTime > RESPAWN_DELAY) {
         this.position.copy(this.spawnPoint);
@@ -263,9 +324,14 @@ export class Player {
 
     // --- start a new action -------------------------------------------------------------
     const skill = this.move;
-    const attack = input.pressed(...KEYS.slash);
+    const attack = input.pressed(...KEYS.slash) || input.down('Mouse0'); // holding the left button keeps the combo going
     this.comboTime = Math.max(0, this.comboTime - dt);
-    const free = !this.action && this.grounded;
+    const free = !this.action && (this.grounded || this.flying);
+    // in the winged form a jump in the air takes off
+    if (this.form && !this.grounded && !this.flying && input.pressed(...KEYS.jump)) {
+      this.flying = true;
+      this.vy = Math.max(this.vy, 2);
+    }
     // Once a blow has landed, the rest of the swing can be cancelled into another move.
     const cancellable = skill && !skill.next && this.anim.progress >= skill.hits.at(-1) + 0.08;
     const before = this.action;
@@ -289,7 +355,7 @@ export class Player {
         const way = !steer ? '' : back ? 'Back' : arrows.y > 0 || !arrows.x ? '' : arrows.x < 0 ? 'Left' : 'Right';
         this.startRoll(arrows.x || arrows.y ? toWorld(arrows.x, arrows.y) : null, way, fx);
       } else if (free && blockHeld) this.startBlock();
-      else if (free && input.pressed(...KEYS.jump)) {
+      else if (free && !this.flying && input.pressed(...KEYS.jump)) {
         this.vy = JUMP_VELOCITY;
         this.grounded = false;
         this.play('jumpStart', 0.08);
@@ -364,7 +430,7 @@ export class Player {
     } else if (this.action === 'hit' || this.action === 'pick' || this.action === 'cheer') {
       if (this.anim.done) this.action = null;
     } else if (moving) {
-      speed = (back ? WALK_SPEED * BACK_MOVE : running ? RUN_SPEED : WALK_SPEED) * this.hero.pace;
+      speed = (this.flying ? WING_LEVELS[this.hero.wings || 1].speed * METER : back ? WALK_SPEED * BACK_MOVE : running ? RUN_SPEED : WALK_SPEED) * this.hero.pace;
       this.facingTarget = aim;
     }
 
@@ -372,16 +438,40 @@ export class Player {
     this.push.multiplyScalar(Math.exp(-dt * 7));
 
     let landed = false;
-    if (!this.grounded) {
-      this.vy -= GRAVITY * dt;
-      this.position.y += this.vy * dt;
-      if (this.position.y <= 0) {
-        this.position.y = 0;
+    const floor = floorAt(this.position);
+    if (this.flying) {
+      // Space rises, Shift sinks; touching the ground while not rising lands
+      const up = input.down(...KEYS.jump) - input.down(...KEYS.run) + (this.lift > 0 ? 1 : 0);
+      this.lift = Math.max(0, this.lift - dt);
+      this.vy += (up * FLY_CLIMB - this.vy) * (1 - Math.exp(-dt * 5));
+      this.position.y = Math.min(FLY_TOP, this.position.y + this.vy * dt);
+      this.grounded = false;
+      if (this.position.y <= floor + 0.05 && this.vy < 0.5) { // touching down (or hovering just above)
+        this.position.y = floor;
+        if (up <= 0) {
+          this.flying = false;
+          this.grounded = landed = true;
+          this.vy = 0;
+        }
+      }
+    } else {
+      if (this.grounded && this.position.y > floor + 0.05) { // walked off the edge of an island
+        this.grounded = false;
         this.vy = 0;
-        this.grounded = true;
-        landed = true;
+      }
+      if (!this.grounded) {
+        this.vy -= GRAVITY * dt;
+        this.position.y += this.vy * dt;
+        if (this.position.y <= floor) {
+          this.position.y = floor;
+          this.vy = 0;
+          this.grounded = true;
+          landed = true;
+        }
       }
     }
+    this.mesh.rotation.x += ((this.flying && moving ? LEAN : 0) - this.mesh.rotation.x) * (1 - Math.exp(-dt * 6));
+    this.wings.update(dt, { flying: this.flying, rising: input.down(...KEYS.jump), moving }, fx);
 
     this.facing += wrapAngle(this.facingTarget - this.facing) * (1 - Math.exp(-dt * TURN_RATE));
     this.mesh.rotation.y = this.facing;
@@ -421,16 +511,23 @@ export class Player {
   }
 
   // Each attack may turn toward the direction being held. Archers and mages turn to an enemy.
+  // With mouse aiming (`aimAt`, set by the game every frame) every move goes where the mouse points.
   startSkill(name, aim, game) {
-    const { kind } = this, skill = kind.skills[name];
+    const { kind } = this, skill = kind.skills[name], spot = this.aimAt;
     this.action = name;
     this.blows = 0; // how many of its hits have landed
     this.slashQueued = 0;
-    this.target = kind.range ? this.findTarget(game, aim ?? this.facing) : null;
-    if (this.target) aim = Math.atan2(this.target.position.x - this.position.x, this.target.position.z - this.position.z);
+    if (spot) {
+      const dx = spot.point.x - this.position.x, dz = spot.point.z - this.position.z;
+      if (dx * dx + dz * dz > 1.2) aim = Math.atan2(dx, dz);
+    }
+    const pointed = spot?.enemy?.alive && this.reach(spot.enemy) <= (kind.range || MELEE_AIM) ? spot.enemy : null;
+    this.target = kind.range ? pointed ?? this.findTarget(game, aim ?? this.facing, !!spot) : null;
+    const foe = this.target ?? pointed;
+    if (foe) aim = Math.atan2(foe.position.x - this.position.x, foe.position.z - this.position.z);
     if (aim !== null) {
       this.facingTarget = aim;
-      if (name !== 'slash') this.facing = aim; // skills commit to a direction
+      if (name !== 'slash' || spot) this.facing = aim; // skills, and blows aimed with the mouse, commit at once
     }
     if (skill.cooldown) this.cooldowns[name] = skill.cooldown;
     if (skill.sky) this.skyTime = skill.sky;
@@ -442,24 +539,49 @@ export class Player {
   }
 
   // The nearest enemy in range; one in the direction the hero looks counts as closer.
-  findTarget({ enemies, controls }, toward) {
+  //   narrow: only near that direction (when aiming with the mouse or a camera that steers)
+  findTarget({ enemies, controls }, toward, narrow = false) {
     let best = null, least = Infinity;
     for (const e of enemies) {
       if (!e.alive) continue;
       const dx = e.position.x - this.position.x, dz = e.position.z - this.position.z, far = Math.hypot(dx, dz) - e.radius;
       const off = Math.abs(wrapAngle(Math.atan2(dx, dz) - toward));
-      if (far > this.kind.range || (controls.steer && off > AIM_ARC)) continue;
-      if (far * (1 + off) < least) [best, least] = [e, far * (1 + off)];
+      if (far > this.kind.range || ((controls.steer || narrow) && off > AIM_ARC)) continue;
+      const score = far * (1 + off) * (e.type.prop ? 3 : 1); // enemies before barrels
+      if (score < least) [best, least] = [e, score];
     }
     return best;
   }
 
-  // Where a shot leaves the hero, `ahead` of the chest, and which way it flies.
+  // How far an enemy is, from the edge of its body.
+  reach(e) {
+    return Math.hypot(e.position.x - this.position.x, e.position.z - this.position.z) - e.radius;
+  }
+
+  // Where a shot leaves the hero, `ahead` of the chest, and which way it flies: at the target, else
+  // where the mouse points (up and down too while flying), else straight ahead.
   aim(ahead) {
     const from = this.chest;
     from.y += this.ownEyes ? 0.35 : 0.1;
-    const dir = this.target?.alive ? this.target.chest.sub(from).normalize() : this.forward;
+    let dir = this.forward;
+    if (this.target?.alive) dir = this.target.chest.sub(from).normalize();
+    else if (this.aimAt) {
+      const to = this.aimAt.point.clone().sub(from);
+      if (!this.flying) to.y = 0;
+      if (to.lengthSq() > 1) dir = to.normalize();
+    }
     return { from: from.addScaledVector(dir, ahead), dir };
+  }
+
+  // Where a spell that falls from the sky lands: on the target, else where the mouse points (no
+  // farther than the hero reaches), else `ahead` of the hero. On the ground below.
+  spot(ahead) {
+    if (this.target?.alive) return this.target.position.clone();
+    const at = this.position.clone(), point = this.aimAt?.point;
+    const dx = (point?.x ?? 0) - at.x, dz = (point?.z ?? 0) - at.z, far = Math.hypot(dx, dz);
+    if (!point || far < 0.5) return at.addScaledVector(this.forward, ahead).setY(0);
+    const most = Math.max(ahead, this.kind.range || 12);
+    return at.set(at.x + dx * Math.min(1, most / far), 0, at.z + dz * Math.min(1, most / far));
   }
 
   // Hurts one enemy; now and then it is a critical hit. Returns whether it counted.
@@ -541,8 +663,9 @@ export class Player {
   }
 
   // Called by enemies. Returns 'blocked', 'dodged', 'hit' or 'ignored'.
-  receiveHit({ damage, from, fx }) {
+  receiveHit({ damage, from, fx, ranged }) {
     if (!this.alive || this.move?.safe) return 'ignored';
+    if (!ranged && (from.y ?? 0) + 3 < this.position.y) return 'ignored'; // swung at someone flying above
     damage = Math.max(1, Math.round(damage * this.hero.toughness));
     const chest = this.chest;
     if (this.action === 'roll') {

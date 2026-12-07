@@ -326,7 +326,7 @@ export function streak({ color = 0x9dffd0, length = 3, width = 0.22 } = {}) {
 // ---- the spirit bird ------------------------------------------------------------------------
 
 // One flat feather: pointed, a little curved. angle 0 points along +z, a quarter turn along +x.
-function feather({ at: [x, y, z], angle, length, width, drop = 0.15, colors: [root, tip] }) {
+export function feather({ at: [x, y, z], angle, length, width, drop = 0.15, colors: [root, tip] }) {
   const a = new THREE.Color(root), b = new THREE.Color(tip), c = new THREE.Color();
   const sin = Math.sin(angle), cos = Math.cos(angle);
   const pos = [], color = [], index = [];

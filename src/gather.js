@@ -10,6 +10,8 @@ const { mushrooms: wood, farm } = PLACES;
 const QUEST_SPOTS = {
   jamur: [[-3, -7], [4.5, -3], [-8, 0], [6, 10], [-4.5, 7], [1.5, 3.5], [-10, 10.5], [3, -13.5]].map(([x, z]) => [wood.x + x, wood.z + z]),
   palu: [[farm.x + 13.4, farm.z + 8.6]],
+  // the library's pages, blown about the town by the shadows
+  halaman: [[-21, 640], [24, 616], [-18, 700], [26, 690], [9, 662]],
 };
 const APPLES = 14;
 const FLOWERS = 10;

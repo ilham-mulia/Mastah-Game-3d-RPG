@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { building, TREES, BUSHES, ROCKS } from '../assetList.js';
-import { PLACES, CAMPS, LAVA, SIGNS, WILD_END, seeded, nearestWay, riverX, riverHalf } from '../map.js';
+import { TREES, BUSHES, ROCKS } from '../assetList.js';
+import { PLACES, CAMPS, LAVA, SIGNS, PORTALS, seeded, nearestWay, riverX, riverHalf } from '../map.js';
 import { crystal } from '../items.js';
 import { isOpenGround } from './ground.js';
 import { SAKURA, AUTUMN } from './leaves.js';
 import * as props from './props.js';
 
-// The long road south of the valley: a sea of flowers, a windy forest, a lake, the dragons' valley
-// and at last the wall of a town whose gate is still closed.
-const { meadow, grove, lake, lair, city } = PLACES;
+// The long road south of the valley: a sea of flowers, a windy forest, a lake and the dragons'
+// valley. It ends at the gate of the town, which city.js builds.
+const { meadow, grove, lake, lair, gate } = PLACES;
 const medieval = (path) => `medieval/${path}.gltf`;
 const deco = (name) => medieval(`decoration/props/${name}`);
 const named = (list, start) => list.filter((m) => m.name.startsWith(start));
@@ -22,7 +22,7 @@ const LOOKS = [
   { place: grove, trees: 1, size: [1.35, 2.1], colors: [0xc9f2d4, 0xffffff, 0xb4e6c8, 0xdcf5d8] },
   { place: lake, trees: 0.55, size: [0.95, 1.5], colors: GREENS },
   { place: lair, trees: 0.35, size: [0.9, 1.5], colors: [...AUTUMN, 0xd9b08c], bare: 0.6 },
-  { place: city, trees: 0.4, size: [1, 1.4], colors: GREENS },
+  { place: gate, trees: 0.4, size: [1, 1.4], colors: GREENS },
 ];
 const lookAt = (x, z) => LOOKS.reduce((best, look) => {
   const far = Math.hypot(x - look.place.x, z - look.place.z) - look.place.r;
@@ -32,7 +32,7 @@ const lookAt = (x, z) => LOOKS.reduce((best, look) => {
 // What nothing random may grow on: [x, z, radius].
 const TAKEN = [
   ...CAMPS.map(({ x, z }) => [x, z, 7]), ...LAVA.map(([x, z, r]) => [x, z, r + 2]), ...SIGNS.map(({ x, z }) => [x, z, 2.5]),
-  [meadow.x, meadow.z, 8], [0, city.z, 16],
+  [meadow.x, meadow.z, 8], [0, gate.z + 2, 16], [PORTALS.wild.x, PORTALS.wild.z, 6],
 ];
 const isFree = (x, z, road) => isOpenGround(x, z, road) && !TAKEN.some(([ax, az, r]) => Math.hypot(x - ax, z - az) < r);
 
@@ -40,7 +40,7 @@ export async function buildWilds(world) {
   const rnd = seeded(77), jobs = [];
   const between = ([a, b]) => a + rnd() * (b - a);
   const pick = (list) => list[Math.floor(rnd() * list.length)];
-  const anywhere = () => [(rnd() * 2 - 1) * 124, 96 + rnd() * 540];
+  const anywhere = () => [(rnd() * 2 - 1) * 124, 96 + rnd() * 496];
   // `count` random spots on either side of the line the hero can't cross; `far` is how far from it
   const spots = (count, [least, most], road, use) => {
     for (let i = 0, tries = 0; i < count && tries < count * 14; tries++) {
@@ -134,25 +134,5 @@ export async function buildWilds(world) {
     const x = lair.x + dx, z = lair.z + dz;
     if (isFree(x, z, 4.4)) world.craft(ruby, { x, z, rot: dx, scale: size, collide: 0.9 * size });
   }
-
-  // ---- the town wall, with the town on its hill behind it ----
-  const wall = { z: WILD_END + 2, scale: 8 };
-  for (const x of [-80, -64, -48, -32, -16, 16, 32, 48, 64, 80]) jobs.push(world.put('built', medieval('buildings/neutral/wall_straight'), { ...wall, x }));
-  jobs.push(world.put('built', medieval('buildings/neutral/wall_straight_gate'), { ...wall, x: 0 }));
-  world.colliders.push({ x: 0, z: wall.z, hx: 80, hz: 2.2, cos: 1, sin: 0, h: 9 });
-  for (const x of [-13, 13, -42, 42]) jobs.push(world.put('built', building('tower_A', 'blue'), { x, z: wall.z + 0.5, scale: 9, collide: 'round' }));
-  for (const x of [-6.6, 6.6]) jobs.push(world.put('built', deco('flag_blue'), { x, z: wall.z - 5, scale: 12, collide: 0.35 }));
-  for (const z of [556, 566, 576, 586]) for (const x of [-6, 6]) if (isOpenGround(x, z, 3)) world.addLantern(x, z);
-  const town = (type, color, x, z, y, scale, rot = 0) => jobs.push(world.put('built', building(type, color), { x, z, y, scale, rot: Math.PI + rot }));
-  town('castle', 'blue', 0, 672, 12, 19);
-  town('church', 'yellow', -30, 634, 5, 10, 0.3);
-  town('tavern', 'red', 22, 626, 3.5, 9, -0.3);
-  town('home_A', 'blue', -12, 624, 4, 9, 0.2);
-  town('home_B', 'yellow', 40, 634, 5, 9, -0.4);
-  town('home_A', 'red', -48, 630, 4, 9, 0.5);
-  town('tower_B', 'blue', 12, 646, 8, 11);
-  town('home_B', 'green', -24, 652, 9, 9, 0.1);
-  town('home_A', 'yellow', 30, 654, 9, 9, -0.2);
-  jobs.push(world.put('horizon', medieval('decoration/nature/hill_single_A'), { x: 0, z: 668, scale: 46 }));
   await Promise.all(jobs);
 }

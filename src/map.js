@@ -1,5 +1,5 @@
 // Where everything lies: the valley "Lembah Lumira" and, south of it, the long road through the
-// wilds to the next town. The 3D world, the minimap and the map page are all built from this file.
+// wilds to the town of Arunika. The 3D world, the minimap and the map page are all built from this file.
 // x grows to the east, z to the south; units are game units.
 export const HALF = 74;  // the valley is a square this far out from the well
 
@@ -16,9 +16,43 @@ export const PLACES = {
   grove: { x: -4, z: 276, r: 32, name: 'Rimba Angin', home: 'sarang burung dan rubah' },
   lake: { x: -80, z: 380, r: 38, name: 'Danau Cermin', home: 'tempat kura-kura berjemur' },
   lair: { x: 50, z: 494, r: 36, name: 'Lembah Naga', home: 'hati-hati, naganya galak' },
-  city: { x: 0, z: 588, r: 26, name: 'Kota Arunika', home: 'gerbangnya masih ditutup' },
+  gate: { x: 0, z: 586, r: 24, name: 'Gerbang Arunika', home: 'enam kristal menjaga pintunya' },
+  // where the shadows lay siege to the town, outside its walls
+  siege: { x: 0, z: 570, r: 14, name: 'Depan Gerbang Arunika' },
+  westwall: { x: -24, z: 574, r: 11, name: 'Luar Tembok Barat' },
+  eastwall: { x: 28, z: 572, r: 12, name: 'Bukit Timur' },
+  // the town
+  city: { x: 0, z: 650, r: 46, name: 'Kota Arunika', home: 'kota cahaya pagi' },
+  plaza: { x: 0, z: 640, r: 16, name: 'Alun-alun' },
+  garden: { x: 0, z: 678, r: 16, name: 'Taman Istana' },
+  // Arunika Lama, the old city under the curse
+  lama: { x: 0, z: 2094, r: 16, name: 'Gerbang Arunika Lama', home: 'kota tua di bawah kutukan' },
+  altar: { x: 0, z: 2018, r: 12, name: 'Altar Garuda' },
+  east: { x: 74, z: 2040, r: 13, name: 'Lentera Timur' },
+  west: { x: -76, z: 2004, r: 13, name: 'Lentera Barat' },
+  north: { x: 60, z: 1938, r: 13, name: 'Lentera Utara' },
+  nest: { x: -26, z: 1914, r: 18, name: 'Sarang Kalaraksa', home: 'di puncak pulau tertinggi' },
 };
-export const isWild = ({ z }) => z > 100;
+
+// The old city lies far from everything; one gets there through a sealed door in the palace.
+export const LAMA = { x: 0, z: 2000, half: 118 };
+// Islands floating above it: [x, z, radius, height of the top]. The last one is the dragon's nest.
+export const ISLANDS = [[38, 2064, 7, 9], [-48, 2056, 8, 12], [92, 1990, 6.5, 15], [-92, 1946, 7, 14], [18, 1966, 6, 17], [70, 1892, 7.5, 20], [-26, 1914, 16, 24]];
+export const NEST = ISLANDS.at(-1);
+// The sealed door in the palace hall, and where it comes out.
+export const LAMA_DOOR = { x: 263, z: 994, turn: -Math.PI / 2 };
+export const LAMA_EXIT = { x: 0, z: 2108, turn: Math.PI };
+// What a hero can stand on here: the top of an island he is above, or the ground.
+export function floorAt({ x, y, z }) {
+  if (z < 1500) return 0;
+  for (const [ix, iz, r, top] of ISLANDS) if (y > top - 1.6 && (x - ix) ** 2 + (z - iz) ** 2 < r * r) return top;
+  return 0;
+}
+
+// Every spot belongs to one of these. Rooms lie far away from everything else.
+export const REGIONS = { valley: 'Lembah Lumira', wild: 'Jalan ke Kota Arunika', city: 'Kota Arunika', lama: 'Arunika Lama' };
+export const regionOf = ({ z }) => (z > 1500 ? 'dungeon' : z > 900 ? 'room' : z > 600 ? 'city' : z > 100 ? 'wild' : 'valley');
+export const isWild = (at) => regionOf(at) === 'wild';
 
 // Dirt roads as polylines; used for drawing and to keep trees off them.
 export const ROADS = [
@@ -48,6 +82,50 @@ export const wildRoad = WAY.slice(1).flatMap((to, i) => Array.from({ length: BEN
 ROADS.push(wildRoad);
 export const WILD_END = 596; // the town wall
 
+// The town inside its walls; a canal (the river) closes it off in the west.
+export const CITY = { x0: -31, x1: 41, z0: 592, z1: 721 };
+export const ROAD_LOCK = 88; // the curse that closes the road until the princess is free
+const east = Math.PI / 2, west = -Math.PI / 2, north = Math.PI;
+// Its buildings: [model, roof colour, x, z, turn, size, room behind the door]. They face where they are turned.
+export const TOWN = [
+  ['tavern', 'red', -14.5, 613, east, 7.2, 'kedai'],
+  ['home_A', 'blue', -14, 624.5, east, 7.5],
+  ['home_B', 'yellow', -14.5, 634, east, 7],
+  ['market', 'yellow', 15, 612.5, west, 6.6],
+  ['blacksmith', 'blue', 15, 625, west, 7.5],
+  ['home_A', 'red', 14, 635, west, 7.5],
+  ['home_B', 'green', 33, 609, west, 7.5],
+  ['home_A', 'yellow', 33, 619.5, west, 8],
+  ['home_B', 'red', 33, 630, west, 7.5],
+  ['home_A', 'blue', 33, 640.5, west, 8],
+  ['home_B', 'blue', -20, 651, east, 9.5, 'penginapan'],
+  ['church', 'yellow', 22, 651, west, 10, 'pustaka'],
+  ['home_A', 'green', 34, 664, west, 8],
+  ['barracks', 'blue', 31, 677, west, 7.5],
+  ['home_B', 'yellow', 34, 692, west, 7.5],
+  ['castle', 'blue', 0, 706, north, 11, 'istana'],
+];
+// Rooms one can enter: hx, hz are half their width and length. The door is in the south.
+export const ROOMS = {
+  kedai: { x: 0, z: 1000, hx: 12, hz: 10, name: 'Kedai Fajar', note: 'sup panas dan gosip hangat' },
+  penginapan: { x: 80, z: 1000, hx: 10, hz: 9, name: 'Penginapan Bulan', note: 'tidur untuk memulihkan tenaga' },
+  pustaka: { x: 160, z: 1000, hx: 12, hz: 12, name: 'Pustaka Arunika', note: 'ssst, buku-bukunya tidur' },
+  istana: { x: 250, z: 1000, hx: 14, hz: 21, name: 'Istana Arunika', note: 'balai singgasana Raja Baskara' },
+};
+const DEPTH = { tavern: 0.63, home_B: 0.56, church: 0.6, castle: 1.13 };
+// Where each door is, outside: { x, z, out (the way one leaves), room }.
+export const DOORS = TOWN.filter(([, , , , , , room]) => room).map(([type, , x, z, out, size, room]) => {
+  const far = DEPTH[type] * size + 1.1;
+  return { x: x + Math.sin(out) * far, z: z + Math.cos(out) * far, out, room };
+});
+// Standing portals and the people who look after them: [x, z, turn] of the ring, then the keeper.
+export const PORTALS = {
+  valley: { x: -14.2, z: 6.8, turn: 2.2, keeper: 'Bintang', at: [-15.2, 4.3], needs: 'raja' },
+  wild: { x: -7.4, z: 106, turn: 1.5, keeper: 'Bulan', at: [-5.6, 103.4], needs: 'raja' },
+  city: { x: -11.5, z: 668, turn: 2.4, keeper: 'Surya', at: [-8.4, 669.4], needs: 'sahabat' },
+  lama: { x: 16, z: 2096, turn: -1.2, keeper: 'Senja', at: [12.6, 2093.4], needs: 'lama' },
+};
+
 // The point of that road nearest to x, z: { x, z, room, dist, along }, along running from 0 to 1.
 export function nearestWay(px, pz) {
   let best = { dist: Infinity };
@@ -61,8 +139,27 @@ export function nearestWay(px, pz) {
   return best;
 }
 
+const inCity = ({ x, z }) => x >= CITY.x0 && x <= CITY.x1 && z >= CITY.z0 && z <= CITY.z1;
+
 // Moves a spot back inside the world if it left it.
 export function keepInside(pos) {
+  if (pos.z > 1500) {
+    pos.x = Math.max(LAMA.x - LAMA.half, Math.min(LAMA.x + LAMA.half, pos.x));
+    pos.z = Math.max(LAMA.z - LAMA.half, Math.min(LAMA.z + LAMA.half, pos.z));
+    return;
+  }
+  if (regionOf(pos) === 'room') {
+    const room = Object.values(ROOMS).reduce((a, b) => (Math.abs(pos.x - a.x) < Math.abs(pos.x - b.x) ? a : b));
+    pos.x = Math.max(room.x - room.hx + 0.6, Math.min(room.x + room.hx - 0.6, pos.x));
+    pos.z = Math.max(room.z - room.hz + 0.6, Math.min(room.z + room.hz - 0.6, pos.z));
+    return;
+  }
+  if (inCity(pos)) return;
+  if (pos.z > WILD_END + 2) {
+    pos.x = Math.max(CITY.x0, Math.min(CITY.x1, pos.x));
+    pos.z = Math.min(CITY.z1, pos.z);
+    return;
+  }
   const cx = Math.max(-HALF, Math.min(HALF, pos.x)), cz = Math.max(-HALF, Math.min(HALF, pos.z));
   if (cx === pos.x && cz === pos.z) return;
   const way = nearestWay(pos.x, pos.z);
@@ -111,6 +208,7 @@ export const SIGNS = [
   { x: -22.5, z: 310.5, to: ['lake', 'grove'] },
   { x: -15.5, z: 444.5, to: ['lair', 'lake'] },
   { x: 8.5, z: 560, to: ['city', 'lair'] },
+  { x: 4.6, z: 607, to: ['city', 'gate'] },
 ];
 export const GATE_Z = 34;
 

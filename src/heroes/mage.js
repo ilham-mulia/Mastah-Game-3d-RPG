@@ -275,7 +275,7 @@ export const mage = {
 
   meteors(player, game) {
     const { fx, enemies } = game, home = player.position.clone().setY(0);
-    const goal = (player.target?.alive ? player.target.position : tmp.copy(home).addScaledVector(player.forward, 6)).clone().setY(0);
+    const goal = player.spot(6).setY(0);
     fx.flash(tmp.copy(goal).setY(9), 0xff7a2c, 60, 2);
     fx.shake(0.4);
     for (let i = 0; i < METEORS.count; i++) {

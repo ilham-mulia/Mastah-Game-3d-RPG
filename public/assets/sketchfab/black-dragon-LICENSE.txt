@@ -1,0 +1,11 @@
+Model Information:
+* title:	Black Dragon
+* source:	https://sketchfab.com/3d-models/black-dragon-3edfd31e2825488484f10f459e209dac
+* author:	GadgetHamster (https://sketchfab.com/GadgetHamster)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Black Dragon" (https://sketchfab.com/3d-models/black-dragon-3edfd31e2825488484f10f459e209dac) by GadgetHamster (https://sketchfab.com/GadgetHamster) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
